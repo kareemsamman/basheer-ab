@@ -1,3 +1,7 @@
+# Service dates
+- [x] Saved the pictured services as 01/12/2026–30/11/2027 through the authenticated client page; one date-only write, unchanged financials, successful X-Service update.
+- [x] Fixed overlapping date inputs and local end-date calculation; authenticated save/reopen and desktop/mobile checks passed, 13 tests passed, build OK.
+
 # Required client phone
 - [x] Require a valid primary phone for new clients and policies, including existing clients; authenticated UI and database rejection verified, two tests passed.
 - [x] Set Marai's supplied phone and retry his failed X-Service service sync; success confirmed and invoice 26001692 attached.

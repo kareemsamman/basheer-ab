@@ -23,16 +23,7 @@ import { formatCurrency } from "@/lib/utils";
 import { digitsOnly, isValidIsraeliId } from "@/lib/validation";
 import { ClientChild, NewChildForm, RELATION_OPTIONS, createEmptyChildForm } from "@/types/clientChildren";
 import type { Enums } from "@/integrations/supabase/types";
-
-// Helper to calculate end date (1 year - 1 day from start)
-const calculateEndDate = (startDate: string): string => {
-  if (!startDate) return "";
-  const start = new Date(startDate);
-  const end = new Date(start);
-  end.setFullYear(end.getFullYear() + 1);
-  end.setDate(end.getDate() - 1);
-  return end.toISOString().split("T")[0];
-};
+import { calculatePolicyEndDate, getPolicyDateChanges } from "@/lib/policyDates";
 
 // Helper to check if age is under 24
 const isUnder24 = (birthDate: string | null): boolean | null => {
@@ -59,6 +50,7 @@ interface PolicyData {
   policy_type_child: string | null;
   start_date: string;
   end_date: string;
+  issue_date: string | null;
   insurance_price: number;
   payed_for_company: number | null;
   is_under_24?: boolean | null;
@@ -217,7 +209,7 @@ export function PackagePolicyEditModal({
         states[p.id] = {
           startDate: p.start_date || "",
           endDate: p.end_date || "",
-          issueDate: (p as any).issue_date || p.start_date || "",
+          issueDate: p.issue_date || p.start_date || "",
           insurancePrice: p.insurance_price?.toString() || "0",
           companyId: cid,
           companyCost: p.payed_for_company?.toString() || "",
@@ -336,7 +328,7 @@ export function PackagePolicyEditModal({
       
       // Auto-calculate end date when start date changes
       if (field === "startDate" && value) {
-        newState.endDate = calculateEndDate(value);
+        newState.endDate = calculatePolicyEndDate(value);
       }
       
       return { ...prev, [policyId]: newState };
@@ -435,7 +427,15 @@ export function PackagePolicyEditModal({
   };
 
   const handleSaveAll = async () => {
-    if (policies.length === 0) return;
+    if (policies.length === 0 || saving) return;
+
+    if (policies.some(p => {
+      const state = editStates[p.id];
+      return !state?.startDate || !state.endDate || state.endDate < state.startDate;
+    })) {
+      toast({ title: "خطأ في التواريخ", description: "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء أو مساوياً له", variant: "destructive" });
+      return;
+    }
 
     // Validate new children before saving
     const hasErrors = newChildren.some(child => {
@@ -529,17 +529,33 @@ export function PackagePolicyEditModal({
         if (!state) continue;
 
         const price = parseFloat(state.insurancePrice) || 0;
-        let companyPayment = price;
-        let profit = 0;
-        const selectedCompanyId = state.companyId;
-
-        // Detect company change for X-Service sync
+        const dateChanges = getPolicyDateChanges(policy, state);
         const origCompanyId = policy.policy_type_parent === "ROAD_SERVICE"
           ? policy.road_services?.id
           : policy.policy_type_parent === "ACCIDENT_FEE_EXEMPTION"
             ? policy.accident_fee_services?.id
             : policy.insurance_companies?.id;
-        const companyChanged = selectedCompanyId && selectedCompanyId !== origCompanyId;
+        const companyChanged = state.companyId !== (origCompanyId || "");
+        const financialsChanged = price !== policy.insurance_price || companyChanged ||
+          (policy.policy_type_parent === "CIVIL_LIABILITY" && parseFloat(state.companyCost) !== policy.payed_for_company);
+        const isServicePolicy = ["ROAD_SERVICE", "ACCIDENT_FEE_EXEMPTION"].includes(policy.policy_type_parent);
+        const coverageChanged = dateChanges.start_date !== undefined || dateChanges.end_date !== undefined;
+
+        // A date-only edit must not recalculate company costs or rewrite other
+        // policies in the package. Keep accounting dates and financials intact.
+        if (!financialsChanged) {
+          if (Object.keys(dateChanges).length === 0) continue;
+          const { error } = await supabase.from("policies")
+            .update(dateChanges)
+            .eq("id", policy.id);
+          if (error) throw error;
+          if (isServicePolicy && coverageChanged) xserviceUpdateIds.push(policy.id);
+          continue;
+        }
+
+        let companyPayment = price;
+        let profit = 0;
+        const selectedCompanyId = state.companyId;
 
         // Recalculate profit based on policy type using SELECTED company
         if (policy.policy_type_parent === "ELZAMI") {
@@ -632,7 +648,6 @@ export function PackagePolicyEditModal({
 
         // Queue X-Service update for service-type policies whose dates, price,
         // or service changed — keeps the external X-Service record in sync.
-        const isServicePolicy = ["ROAD_SERVICE", "ACCIDENT_FEE_EXEMPTION"].includes(policy.policy_type_parent);
         const datesOrPriceChanged =
           state.startDate !== policy.start_date ||
           state.endDate !== policy.end_date ||
@@ -646,6 +661,7 @@ export function PackagePolicyEditModal({
       for (const pid of xserviceUpdateIds) {
         supabase.functions
           .invoke("notify-xservice-change", { body: { action: "update", policy_id: pid } })
+          .then(({ error }) => { if (error) console.error("X-Service date update failed:", error); })
           .catch(console.error);
       }
 
@@ -717,7 +733,7 @@ export function PackagePolicyEditModal({
                       )}
                     >
                       {/* Header */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <div className={cn("w-7 h-7 rounded-md flex items-center justify-center", config.bg)}>
                           <Icon className={cn("h-3.5 w-3.5", config.text)} />
                         </div>
@@ -747,7 +763,7 @@ export function PackagePolicyEditModal({
                       </div>
 
                       {/* Editable Fields */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 [&>div]:min-w-0">
                         <div className="space-y-1">
                           <Label className="text-xs text-muted-foreground">تاريخ الإصدار</Label>
                           <ArabicDatePicker

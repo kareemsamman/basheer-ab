@@ -10,3 +10,6 @@
 
 # Client phone validation
 - Share primary-phone validation across client forms and policy wizard, backed by database insert/phone-change and policy insert/client-change triggers; this covers all creation paths without blocking unrelated edits to legacy records.
+
+# Policy date editing
+- Use local calendar arithmetic from `src/lib/policyDates` for package periods, and write only changed dates on date-only edits; this avoids timezone shifts and preserves stored prices, costs, profits, commissions, and accounting dates.
