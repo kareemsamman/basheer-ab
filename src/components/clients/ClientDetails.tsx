@@ -97,6 +97,7 @@ import { ChequeImageGallery } from '@/components/shared/ChequeImageGallery';
 import { groupChequesByReceipt, getChequeState, summarizeChequeStates, type ChequeReceiptGroup } from '@/lib/chequeReceiptGroups';
 import { useBranches } from '@/hooks/useBranches';
 import { useAuth } from '@/hooks/useAuth';
+import { selectReceiptPayments } from '@/lib/receiptPayments';
 import type { RenewalData } from '@/components/policies/wizard/types';
 
 interface Client {
@@ -190,6 +191,8 @@ interface PaymentRecord {
   refused: boolean | null;
   notes: string | null;
   locked: boolean | null;
+  source: string | null;
+  tranzila_receipt_url: string | null;
   policy_id: string;
   batch_id: string | null;
   cheque_status: string | null;
@@ -588,7 +591,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
       // Get all payments for these policies (include batch_id for grouping)
       const { data: paymentsData, error } = await supabase
         .from('policy_payments')
-        .select('id, amount, payment_date, payment_type, cheque_number, cheque_image_url, card_last_four, refused, notes, policy_id, locked, batch_id, cheque_status, created_at')
+        .select('id, amount, payment_date, payment_type, cheque_number, cheque_image_url, card_last_four, refused, notes, policy_id, locked, source, tranzila_receipt_url, batch_id, cheque_status, created_at')
         .in('policy_id', policyIds)
         .order('payment_date', { ascending: false });
 
@@ -1190,6 +1193,16 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
   const renderPaymentActionItems = (records: PaymentRecord[], locked: boolean | null, multiLabel: string) => (
     records.length === 1 ? (
       <>
+        {records[0].payment_type === 'visa' && !records[0].refused && records[0].tranzila_receipt_url && (
+          <DropdownMenuItem onClick={() => {
+            const url = records[0].tranzila_receipt_url;
+            if (url) window.open(url, '_blank', 'noopener,noreferrer');
+          }}>
+            <FileText className="h-4 w-4 ml-2" />
+            فاتورة الفيزا الأصلية
+          </DropdownMenuItem>
+        )}
+        {selectReceiptPayments(records).length > 0 && (
         <DropdownMenuItem
           onClick={() => handleGeneratePaymentReceipt(records[0].id)}
           disabled={generatingReceipt === records[0].id}
@@ -1201,6 +1214,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
           )}
           إيصال
         </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={() => handleEditPayment(records[0])}>
           <Edit className="h-4 w-4 ml-2" />
           تعديل

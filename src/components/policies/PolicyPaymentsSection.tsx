@@ -29,6 +29,7 @@ import { ChequeScannerDialog } from "@/components/payments/ChequeScannerDialog";
 import type { Enums } from "@/integrations/supabase/types";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtils";
 import { useAuth } from "@/hooks/useAuth";
+import { collectedTotal, isCollectedPayment } from "@/lib/packagePayments";
 
 interface PaymentImage {
   id: string;
@@ -47,6 +48,8 @@ interface Payment {
   refused: boolean | null;
   notes: string | null;
   tranzila_receipt_url: string | null;
+  locked?: boolean | null;
+  source?: string | null;
   images?: PaymentImage[];
 }
 
@@ -159,8 +162,8 @@ export function PolicyPaymentsSection({
 
   // Calculate totals - use package totals if provided
   const effectivePrice = packageTotalPrice ?? insurancePrice;
-  const totalPaid = payments.filter(p => !p.refused).reduce((sum, p) => sum + p.amount, 0);
-  const remaining = effectivePrice - totalPaid;
+  const totalPaid = collectedTotal(payments);
+  const remaining = Math.max(0, effectivePrice - totalPaid);
 
   // Calculate payment lines total
   const paidVisaTotal = paymentLines
@@ -411,7 +414,7 @@ export function PolicyPaymentsSection({
   // Visa payment handling
   const handleVisaPayClick = (index: number) => {
     const payment = paymentLines[index];
-    if (!payment || payment.amount <= 0) return;
+    if (!payment || payment.amount <= 0 || payment.amount > effectiveRemaining) return;
     
     if (!tranzilaEnabled) {
       toast({ title: "خطأ", description: "الدفع بالبطاقة غير مفعل", variant: "destructive" });
@@ -585,13 +588,13 @@ export function PolicyPaymentsSection({
     }
 
     let otherPaymentsTotal = payments
-      .filter(p => !p.refused && p.id !== currentPaymentId)
+      .filter(p => isCollectedPayment(p) && p.id !== currentPaymentId)
       .reduce((sum, p) => sum + p.amount, 0);
     
     const newTotal = otherPaymentsTotal + amount;
     
-    if (newTotal > insurancePrice) {
-      const maxAllowed = insurancePrice - otherPaymentsTotal;
+    if (newTotal > effectivePrice) {
+      const maxAllowed = Math.max(0, effectivePrice - otherPaymentsTotal);
       setEditValidationError(`المبلغ يتجاوز سعر التأمين! الحد الأقصى المسموح: ₪${maxAllowed.toLocaleString('en-US')}`);
       return false;
     }
@@ -958,7 +961,7 @@ export function PolicyPaymentsSection({
 
       {/* Add Multi-Payment Dialog */}
       <Dialog open={addDialogOpen} onOpenChange={(open) => { setAddDialogOpen(open); if (!open) resetAddForm(); }}>
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="w-[95vw] max-w-lg min-w-0 max-h-[90vh] overflow-y-auto overflow-x-hidden" dir="rtl">
           <DialogHeader>
             <DialogTitle>إضافة دفعات</DialogTitle>
           </DialogHeader>
@@ -982,9 +985,9 @@ export function PolicyPaymentsSection({
             </div>
 
             {/* Payment Lines Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label className="text-base font-semibold">الدفعات</Label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Popover open={splitPopoverOpen} onOpenChange={setSplitPopoverOpen}>
                   <PopoverTrigger asChild>
                     <Button variant="outline" size="sm" disabled={remaining <= 0}>
@@ -1022,7 +1025,7 @@ export function PolicyPaymentsSection({
             {/* Payment Lines */}
             {paymentLines.map((payment, index) => (
               <Card key={payment.id} className={cn(
-                "p-3",
+                "min-w-0 p-3",
                 payment.tranzilaPaid && "bg-success/10 border-success/30"
               )}>
                 <div className="space-y-3">
@@ -1040,7 +1043,7 @@ export function PolicyPaymentsSection({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <Label className="text-xs">المبلغ</Label>
                       <Input

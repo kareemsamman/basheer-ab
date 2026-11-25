@@ -8,6 +8,7 @@ import { Loader2, Save, ArrowRight, ArrowLeft, ChevronDown, ChevronUp } from "lu
 import { cn } from "@/lib/utils";
 import { calculatePolicyProfit } from "@/lib/pricingCalculator";
 import { digitsOnly } from "@/lib/validation";
+import { visaTargetAddon } from "@/lib/packagePayments";
 import { TranzilaPaymentModal } from "@/components/payments/TranzilaPaymentModal";
 import { PolicySuccessDialog } from "./PolicySuccessDialog";
 import {
@@ -283,7 +284,7 @@ export function PolicyWizard({
             locked: true,
             source: 'system',
             locked_label: 'دفعة إلزامي – تلقائية',
-          }]);
+          }, ...payments]);
         } else {
           // Update existing locked payment if price changed
           const lockedPayment = payments.find(p => p.locked && p.source === 'system');
@@ -543,14 +544,7 @@ export function PolicyWizard({
       // BUT keep tempInsurancePrice as pricing.totalPrice (full package price) to pass validation
       // The correct individual price will be set in handleSave after group_id is created
       if (packageMode && packageAddons.some(a => a.enabled)) {
-        // Priority: elzami > third_full > road_service > accident_fee > civil_liability
-        const elzamiAddon = packageAddons.find(a => a.type === 'elzami' && a.enabled);
-        const thirdAddon = packageAddons.find(a => a.type === 'third_full' && a.enabled);
-        const roadAddon = packageAddons.find(a => a.type === 'road_service' && a.enabled);
-        const accidentAddon = packageAddons.find(a => a.type === 'accident_fee_exemption' && a.enabled);
-        const civilAddon = packageAddons.find(a => a.type === 'civil_liability' && a.enabled);
-        
-        const firstAddon = elzamiAddon || thirdAddon || roadAddon || accidentAddon || civilAddon;
+        const firstAddon = visaTargetAddon(policy.policy_type_parent, packageAddons);
         
         if (firstAddon) {
           const addonTypeMap: Record<string, PolicyTypeParent> = {
@@ -1039,12 +1033,7 @@ export function PolicyWizard({
           }
 
           // 4. Identify which addon was used for the temp policy FIRST (needed for correct pricing)
-          const elzamiAddon = packageAddons.find(a => a.type === 'elzami' && a.enabled);
-          const thirdAddon = packageAddons.find(a => a.type === 'third_full' && a.enabled);
-          const roadAddon = packageAddons.find(a => a.type === 'road_service' && a.enabled);
-          const accidentAddon = packageAddons.find(a => a.type === 'accident_fee_exemption' && a.enabled);
-          const civilAddon = packageAddons.find(a => a.type === 'civil_liability' && a.enabled);
-          const firstAddon = elzamiAddon || thirdAddon || roadAddon || accidentAddon || civilAddon;
+          const firstAddon = visaTargetAddon(policy.policy_type_parent, packageAddons);
           const firstAddonType = firstAddon?.type || null;
           _pkgFirstAddonType = firstAddonType;
 
@@ -1083,12 +1072,12 @@ export function PolicyWizard({
           const tempPolicyTypeParent = firstAddon ? addonTypeMapForTemp[firstAddon.type] : policy.policy_type_parent as PolicyTypeParent;
           const tempPolicyTypeChild = firstAddon?.type === 'third_full' && (firstAddon as any).policy_type_child
             ? (firstAddon as any).policy_type_child as PolicyTypeChild
-            : null;
+            : firstAddon ? null : (policy.policy_type_child || null) as PolicyTypeChild | null;
           const firstAddonPrice = firstAddon ? parseFloat(firstAddon.insurance_price) || 0 : mainInsurancePrice;
           const firstAddonCompanyId = firstAddon?.company_id || policy.company_id;
           const firstAddonBrokerBuyPrice = firstAddon?.type === 'third_full' && (firstAddon as any).broker_buy_price
             ? parseFloat((firstAddon as any).broker_buy_price)
-            : null;
+            : firstAddon ? null : brokerBuyPriceValue;
 
           const tempProfitData = await calculatePolicyProfit({
             policyTypeParent: tempPolicyTypeParent,
@@ -1096,18 +1085,22 @@ export function PolicyWizard({
             companyId: firstAddonCompanyId,
             carType: carTypeForCalc,
             ageBand: tempIsUnder24 ? 'UNDER_24' as const : 'UP_24' as const,
-            carValue: policy.full_car_value ? parseFloat(policy.full_car_value) : carValueForCalc,
+            carValue: firstAddon?.type === 'third_full' && firstAddon.car_value
+              ? parseFloat(firstAddon.car_value)
+              : policy.full_car_value ? parseFloat(policy.full_car_value) : carValueForCalc,
             carYear: carYearForCalc,
             insurancePrice: firstAddonPrice,
             brokerBuyPrice: firstAddonBrokerBuyPrice,
-            companyCost: firstAddon?.type === 'civil_liability' && firstAddon.company_cost ? parseFloat(firstAddon.company_cost) : null,
-            roadServiceId: firstAddon?.road_service_id || null,
-            accidentFeeServiceId: firstAddon?.accident_fee_service_id || null,
+            companyCost: firstAddon
+              ? (firstAddon.type === 'civil_liability' && firstAddon.company_cost ? parseFloat(firstAddon.company_cost) : null)
+              : (!isCompanyLinkedToBroker && policy.company_cost ? parseFloat(policy.company_cost) : null),
+            roadServiceId: firstAddon ? firstAddon.road_service_id || null : policy.road_service_id || null,
+            accidentFeeServiceId: firstAddon ? firstAddon.accident_fee_service_id || null : policy.accident_fee_service_id || null,
           });
 
           const tempOfficeCommission = firstAddon?.type === 'elzami' 
             ? parseFloat(firstAddon.office_commission || '0') || 0 
-            : 0;
+            : firstAddon ? 0 : parseFloat(policy.office_commission) || 0;
 
           const { error: updateError } = await supabase
             .from('policies')
@@ -1116,19 +1109,24 @@ export function PolicyWizard({
               policy_type_parent: tempPolicyTypeParent,
               policy_type_child: tempPolicyTypeChild,
               company_id: firstAddonCompanyId,
+              start_date: firstAddon?.start_date || policy.start_date,
+              end_date: firstAddon?.end_date || policy.end_date,
+              issue_date: policy.issue_date || firstAddon?.start_date || policy.start_date,
               insurance_price: firstAddonPrice,
               profit: tempProfitData.profit,
               payed_for_company: tempProfitData.companyPayment,
               company_cost_snapshot: tempProfitData.companyPayment,
               broker_buy_price: firstAddonBrokerBuyPrice || 0,
-              road_service_id: firstAddon?.road_service_id || null,
-              accident_fee_service_id: firstAddon?.accident_fee_service_id || null,
+              road_service_id: firstAddon ? firstAddon.road_service_id || null : policy.road_service_id || null,
+              accident_fee_service_id: firstAddon ? firstAddon.accident_fee_service_id || null : policy.accident_fee_service_id || null,
               office_commission: tempOfficeCommission,
             })
             .eq('id', tempPolicyId);
 
           if (updateError) throw updateError;
-          _tempConvertedToAddon = true; // Mark that temp policy was converted to first addon
+          _tempConvertedToAddon = !!firstAddon;
+          userPaymentPolicyId = tempPolicyId;
+          if (tempPolicyTypeParent === 'ELZAMI') elzamiPaymentPolicyId = tempPolicyId;
           if (tempPolicyTypeParent === 'ROAD_SERVICE' || tempPolicyTypeParent === 'ACCIDENT_FEE_EXEMPTION') {
             _packageSyncPolicyIds.add(tempPolicyId);
           }
@@ -1138,7 +1136,7 @@ export function PolicyWizard({
             if (!addon.enabled) continue;
             
             // Skip the addon that was used for temp policy
-            if (addon.type === firstAddonType) continue;
+            if (addon === firstAddon) continue;
 
             const addonTypeMap: Record<string, PolicyTypeParent> = {
               'elzami': 'ELZAMI',
@@ -1188,6 +1186,7 @@ export function PolicyWizard({
               profit: addonProfitData.profit,
               payed_for_company: addonProfitData.companyPayment,
               company_cost_snapshot: addonProfitData.companyPayment,
+              office_commission: addon.type === 'elzami' ? parseFloat(addon.office_commission || '0') || 0 : 0,
               road_service_id: addon.road_service_id || null,
               accident_fee_service_id: addon.accident_fee_service_id || null,
               group_id: groupId,
@@ -1203,6 +1202,7 @@ export function PolicyWizard({
             }
             // Store saved ID for X-Service sync
             (addon as any)._savedPolicyId = addonData?.id || null;
+            if (addonTypeParent === 'ELZAMI') elzamiPaymentPolicyId = addonData.id;
             if (addonTypeParent === 'ROAD_SERVICE' || addonTypeParent === 'ACCIDENT_FEE_EXEMPTION') {
               _packageSyncPolicyIds.add(addonData.id);
             }
@@ -1211,7 +1211,7 @@ export function PolicyWizard({
           // 8. Now add the main policy from Step 3 as an addon (if different from temp policy)
           // The main policy is THIRD_FULL from Step 3
           const mainPolicyTypeParent = policy.policy_type_parent as PolicyTypeParent;
-          if (firstAddonType !== 'third_full' || mainPolicyTypeParent !== 'THIRD_FULL') {
+          if (firstAddon) {
             // Main policy wasn't used as temp, so we need to create it
             const mainAddonStartDate = policy.start_date;
             const mainAddonEndDate = policy.end_date;
@@ -1248,6 +1248,7 @@ export function PolicyWizard({
               throw mainAddonError;
             }
             _pkgMainAddonId = mainAddonData?.id || null;
+            if (mainPolicyTypeParent === 'ELZAMI') elzamiPaymentPolicyId = mainAddonData.id;
             if (mainPolicyTypeParent === 'ROAD_SERVICE' || mainPolicyTypeParent === 'ACCIDENT_FEE_EXEMPTION') {
               _packageSyncPolicyIds.add(mainAddonData.id);
             }
@@ -1863,7 +1864,7 @@ export function PolicyWizard({
             setTranzilaModalOpen(false);
             setActiveTranzilaPaymentId(null);
             // Clean up temp policy on payment failure so orphan policies don't remain
-            if (tempPolicyId) {
+            if (tempPolicyId && !payments.some(p => p.payment_type === 'visa' && p.tranzila_paid)) {
               handleDeleteTempPolicy(tempPolicyId);
             }
           }}

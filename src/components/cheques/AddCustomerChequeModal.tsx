@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { ChequeScannerDialog } from '@/components/payments/ChequeScannerDialog';
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from '@/lib/chequeUtils';
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
+import { collectionPrice, isCollectedPayment } from '@/lib/packagePayments';
 
 interface Client {
   id: string;
@@ -208,7 +209,7 @@ export function AddCustomerChequeModal({
       // 1. Fetch active non-broker policies for this client
       const { data: policiesData, error: policiesError } = await supabase
         .from('policies')
-        .select('id, policy_type_parent, insurance_price, branch_id, group_id')
+        .select('id, policy_type_parent, insurance_price, office_commission, branch_id, group_id')
         .eq('client_id', selectedClient.id)
         .eq('cancelled', false)
         .eq('transferred', false)
@@ -227,12 +228,12 @@ export function AddCustomerChequeModal({
       // 2. Fetch existing payments to calculate remaining per policy
       const { data: paymentsData } = await supabase
         .from('policy_payments')
-        .select('policy_id, amount, refused')
+        .select('policy_id, amount, refused, locked, source, cheque_status')
         .in('policy_id', allPolicyIds);
 
       const paymentsMap: Record<string, number> = {};
       (paymentsData || []).forEach(p => {
-        if (!p.refused) {
+        if (isCollectedPayment(p)) {
           paymentsMap[p.policy_id] = (paymentsMap[p.policy_id] || 0) + p.amount;
         }
       });
@@ -266,9 +267,10 @@ export function AddCustomerChequeModal({
 
         let remainingPool = paidTotal;
         sorted.forEach(comp => {
-          const coverAmount = Math.min(remainingPool, comp.insurance_price);
+          const price = collectionPrice([comp]);
+          const coverAmount = Math.min(remainingPool, price);
           remainingPool = Math.max(0, remainingPool - coverAmount);
-          const internalRemaining = comp.insurance_price - coverAmount;
+          const internalRemaining = price - coverAmount;
 
           if (comp.policy_type_parent !== 'ELZAMI' && internalRemaining > 0) {
             payablePolicies.push({

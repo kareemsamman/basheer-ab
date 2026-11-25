@@ -247,7 +247,7 @@ export function Step4Payments({
   // Handle Visa Pay click - creates temp policy first then opens Tranzila
   const handleVisaPayClick = async (index: number) => {
     const payment = payments[index];
-    if (!payment || (payment.amount || 0) <= 0) return;
+    if (!payment || (payment.amount || 0) <= 0 || paymentsExceedPrice) return;
 
     setCreatingPolicy(true);
     setSelectedVisaPaymentIndex(index);
@@ -298,7 +298,7 @@ export function Step4Payments({
     <div className="space-y-6">
       {/* Payment Summary Bar */}
       <PaymentSummaryBar
-        totalPrice={pricing.totalPrice + pricing.officeCommission}
+        totalPrice={pricing.payablePrice}
         totalPaid={totalPaidPayments}
         remaining={remainingToPay}
         hasError={paymentsExceedPrice}

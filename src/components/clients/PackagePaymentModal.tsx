@@ -20,6 +20,7 @@ import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { getInsuranceTypeLabel } from '@/lib/insuranceTypes';
 import { autoPrintPaymentReceipt, openReceiptPrintWindow } from '@/lib/autoPrintReceipt';
 import { useAuth } from '@/hooks/useAuth';
+import { allocateCollectedTotal, collectedTotal } from '@/lib/packagePayments';
 
 
 interface PaymentLine {
@@ -208,28 +209,23 @@ export function PackagePaymentModal({
       // Fetch payments for these policies
       const { data: paymentsData, error: paymentsError } = await supabase
         .from('policy_payments')
-        .select('policy_id, amount, refused')
+        .select('policy_id, amount, refused, locked, source, cheque_status')
         .in('policy_id', policyIds);
 
       if (paymentsError) throw paymentsError;
 
       // Calculate per-policy info
-      const policyPayments: Record<string, number> = {};
-      (paymentsData || []).forEach(p => {
-        if (!p.refused) {
-          policyPayments[p.policy_id] = (policyPayments[p.policy_id] || 0) + p.amount;
-        }
-      });
+      const allocation = allocateCollectedTotal(policiesData || [], collectedTotal(paymentsData || []));
 
       const policyInfo = (policiesData || []).map(p => {
-        const effectivePrice = p.insurance_price + ((p as any).office_commission || 0);
+        const balance = allocation.find(item => item.id === p.id);
         return {
           policyId: p.id,
           policyType: p.policy_type_parent,
           policyTypeChild: p.policy_type_child || null,
-          price: effectivePrice,
-          paid: policyPayments[p.id] || 0,
-          remaining: effectivePrice - (policyPayments[p.id] || 0),
+          price: balance?.price || 0,
+          paid: balance?.paid || 0,
+          remaining: balance?.remaining || 0,
         };
       });
 
@@ -375,7 +371,7 @@ export function PackagePaymentModal({
 
   const handleVisaPayClick = (index: number) => {
     const payment = paymentLines[index];
-    if (!payment || payment.amount <= 0) return;
+    if (!payment || payment.amount <= 0 || payment.amount > effectiveRemaining) return;
 
     setActiveVisaPaymentIndex(index);
     setTranzilaModalOpen(true);

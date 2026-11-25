@@ -406,8 +406,8 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
   }, [policy.insurance_price, policy.policy_type_parent, policy.office_commission, packageMode, packageAddons]);
 
   // Payment validation
-  const totalPaidPayments = payments.filter((p) => !p.refused).reduce((sum, p) => sum + (p.amount || 0), 0);
-  const displayTotal = pricing.totalPrice + pricing.officeCommission;
+  const totalPaidPayments = payments.filter((p) => !p.refused && !p.locked && p.source !== 'system').reduce((sum, p) => sum + (p.amount || 0), 0);
+  const displayTotal = pricing.payablePrice;
   const remainingToPay = displayTotal - totalPaidPayments;
   const paymentsExceedPrice = totalPaidPayments > displayTotal && displayTotal > 0;
 

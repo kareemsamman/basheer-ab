@@ -19,6 +19,7 @@ import type { Enums } from "@/integrations/supabase/types";
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { autoPrintPaymentReceipt, openReceiptPrintWindow } from '@/lib/autoPrintReceipt';
 import { useAuth } from '@/hooks/useAuth';
+import { collectedTotal } from '@/lib/packagePayments';
 
 
 interface PaymentLine {
@@ -93,7 +94,7 @@ export function SinglePolicyPaymentModal({
   const [previewUrls, setPreviewUrls] = useState<PreviewUrls>({});
   const [chequeScannerOpen, setChequeScannerOpen] = useState(false);
 
-  const effectiveTotalPrice = insurancePrice + (officeCommission || 0);
+  const effectiveTotalPrice = (policyType === 'ELZAMI' ? 0 : insurancePrice) + (officeCommission || 0);
   const remaining = effectiveTotalPrice - totalPaid;
   
   // Calculate total payments - count paid visa payments as already completed
@@ -194,14 +195,12 @@ export function SinglePolicyPaymentModal({
     try {
       const { data: paymentsData, error } = await supabase
         .from('policy_payments')
-        .select('amount, refused')
+        .select('amount, refused, locked, source, cheque_status')
         .eq('policy_id', policyId);
 
       if (error) throw error;
 
-      const paid = (paymentsData || [])
-        .filter(p => !p.refused)
-        .reduce((sum, p) => sum + p.amount, 0);
+      const paid = collectedTotal(paymentsData || []);
 
       setTotalPaid(paid);
       
@@ -339,7 +338,7 @@ export function SinglePolicyPaymentModal({
 
   const handleVisaPayClick = (index: number) => {
     const payment = paymentLines[index];
-    if (!payment || payment.amount <= 0) return;
+    if (!payment || payment.amount <= 0 || payment.amount > effectiveRemaining) return;
 
     setActiveVisaPaymentIndex(index);
     setTranzilaModalOpen(true);

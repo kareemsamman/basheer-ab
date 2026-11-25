@@ -1,3 +1,8 @@
+# Vehicle 65934901 payment and receipt investigation
+- [x] Corrected future Visa component reuse/compulsory targeting and collectible amounts in wizard, drawer, package/single/debt/cheque entry; 21 tests passed and actual 4300 collection input verified on desktop/mobile without recording a payment.
+- [x] Added original Visa invoice access in client history; opened actual 2164 receipt 20258 as provider PDF with HTTP 200 and confirmed its amount. Cash 6261, Visa and automatic entries are unchanged; build OK.
+- [ ] Locate the reported 2136 receipt: no Visa record exists for this client in CRM; blocked on the original external receipt/provider evidence, without inventing a payment or receipt.
+
 # Service dates
 - [x] Saved the pictured services as 01/12/2026–30/11/2027 through the authenticated client page; one date-only write, unchanged financials, successful X-Service update.
 - [x] Fixed overlapping date inputs and local end-date calculation; authenticated save/reopen and desktop/mobile checks passed, 13 tests passed, build OK.

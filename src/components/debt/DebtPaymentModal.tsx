@@ -20,6 +20,7 @@ import { useToast } from '@/hooks/use-toast';
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { autoPrintPaymentReceipt, openReceiptPrintWindow } from '@/lib/autoPrintReceipt';
 import { useAuth } from '@/hooks/useAuth';
+import { isCollectedPayment } from '@/lib/packagePayments';
 
 
 // Represents each policy inside a debt item
@@ -308,13 +309,13 @@ export function DebtPaymentModal({
       if (allPolicyIds.length > 0) {
         const { data: paymentsData, error: paymentsError } = await supabase
           .from('policy_payments')
-          .select('policy_id, amount, refused')
+          .select('policy_id, amount, refused, locked, source, cheque_status')
           .in('policy_id', allPolicyIds);
 
         if (paymentsError) throw paymentsError;
 
         (paymentsData || []).forEach(p => {
-          if (!p.refused) {
+          if (isCollectedPayment(p)) {
             paymentsMap[p.policy_id] = (paymentsMap[p.policy_id] || 0) + p.amount;
           }
         });
@@ -340,7 +341,7 @@ export function DebtPaymentModal({
         // Build policy components
         const policyComponents: PolicyComponent[] = policies.map(p => {
           const commission = (p as any).office_commission || 0;
-          const effectivePrice = p.insurance_price + commission;
+          const effectivePrice = (p.policy_type_parent === 'ELZAMI' ? 0 : p.insurance_price) + commission;
           return {
             policyId: p.id,
             policyType: p.policy_type_parent,

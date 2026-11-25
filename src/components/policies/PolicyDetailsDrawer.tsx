@@ -54,6 +54,7 @@ import { PackagePolicyEditModal } from "./PackagePolicyEditModal";
 import { CancelPolicyModal } from "./CancelPolicyModal";
 import { TransferPolicyModal } from "./TransferPolicyModal";
 import { recalculatePolicyProfit } from "@/lib/pricingCalculator";
+import { collectionPrice, collectionTarget } from "@/lib/packagePayments";
 import { RefreshCw } from "lucide-react";
 
 interface PolicyDetailsDrawerProps {
@@ -644,6 +645,8 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
   const packageTotalProfit = hasPackage 
     ? (policy?.profit || 0) + relatedPolicies.reduce((sum, rp) => sum + (rp.profit || 0), 0)
     : 0;
+  const collectionPolicies = policy ? [policy, ...relatedPolicies] : [];
+  const packageCollectionPrice = collectionPrice(collectionPolicies);
 
   // For packages, show unified totals. For single policies, use direct payments
   const calculatePaymentTotals = () => {
@@ -683,10 +686,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
   const isElzami = policy?.policy_type_parent === "ELZAMI";
   // New package payments are recorded on a non-ELZAMI policy so they get an AB receipt
   // and are not invoiced as ELZAMI, even when the drawer was opened from the ELZAMI policy.
-  const paymentTargetPolicyId =
-    isElzami && hasPackage
-      ? (relatedPolicies.find(rp => rp.policy_type_parent !== "ELZAMI")?.id ?? policy!.id)
-      : policy?.id ?? "";
+  const paymentTargetPolicyId = collectionTarget(collectionPolicies) ?? "";
 
   const handleEditComplete = () => {
     fetchPolicyDetails();
@@ -1515,13 +1515,13 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                     <PolicyPaymentsSection
                       policyId={paymentTargetPolicyId}
                       payments={hasPackage ? packagePayments : payments}
-                      insurancePrice={hasPackage ? packageTotalPrice : (policy.insurance_price + (policy.office_commission || 0))}
+                      insurancePrice={packageCollectionPrice}
                       branchId={policy.branch_id}
                       onPaymentsChange={handlePaymentsChange}
                       autoOpenAdd={showQuickPayment}
                       onAutoOpenHandled={() => setShowQuickPayment(false)}
                       packagePolicyIds={hasPackage ? [policy.id, ...relatedPolicies.map(rp => rp.id)] : undefined}
-                      packageTotalPrice={hasPackage ? packageTotalPrice : undefined}
+                      packageTotalPrice={hasPackage ? packageCollectionPrice : undefined}
                     />
                   </div>
                 )}
