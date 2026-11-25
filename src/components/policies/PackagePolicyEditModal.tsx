@@ -661,7 +661,12 @@ export function PackagePolicyEditModal({
       for (const pid of xserviceUpdateIds) {
         supabase.functions
           .invoke("notify-xservice-change", { body: { action: "update", policy_id: pid } })
-          .then(({ error }) => { if (error) console.error("X-Service date update failed:", error); })
+          .then(({ data, error }) => {
+            if (error || data?.success === false) {
+              console.error("X-Service date update failed:", error || data?.error);
+              toast({ title: "تم حفظ CRM فقط", description: "لم تتحدث فاتورة X-Service؛ راجع حالة المزامنة", variant: "destructive" });
+            }
+          })
           .catch(console.error);
       }
 

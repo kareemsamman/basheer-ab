@@ -16,3 +16,6 @@
 
 # Package collection
 - Use shared collection helpers to exclude compulsory premiums and automatic placeholders from new agency collection; choose the same non-compulsory Visa component during temporary creation and final save so each main/addon policy is saved exactly once.
+
+# X-Service invoice identity
+- Resolve lifecycle targets from original stored X-Service creation acknowledgements, never from changed dates or CRM policy numbers, and verify updated dates on the same remote invoice before reporting sync success; duplicate car/service records otherwise make updates ambiguous.

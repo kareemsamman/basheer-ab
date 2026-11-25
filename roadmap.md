@@ -1,3 +1,8 @@
+# X-Service invoice 26001700 dates
+- [x] Fixed exact original-invoice identity for lifecycle updates/retries/invoice lookup; shared identity tests pass and deployed functions now verify dates on the same invoice. Single-policy package-date changes now notify related service policies and both edit screens report sync failure.
+- [x] Applied the saved dates to invoice 26001700 only; its end is now 30/11/2027, price remains 800, and the receiver's ignored start-date change is correctly logged as failed rather than success.
+- [ ] Start date still 25/11/2026: blocked on changing X-Service's receiver to write start_date; that other project is read-only from this chat. The required date remains 01/12/2026 in CRM; no payment or other invoice changed.
+
 # Vehicle 65934901 payment and receipt investigation
 - [x] Corrected future Visa component reuse/compulsory targeting and collectible amounts in wizard, drawer, package/single/debt/cheque entry; 21 tests passed and actual 4300 collection input verified on desktop/mobile without recording a payment.
 - [x] Added original Visa invoice access in client history; opened actual 2164 receipt 20258 as provider PDF with HTTP 200 and confirmed its amount. Cash 6261, Visa and automatic entries are unchanged; build OK.

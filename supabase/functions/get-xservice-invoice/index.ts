@@ -1,10 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { loadXServiceIdentities } from '../_shared/xserviceIdentity.ts';
+import { z } from 'npm:zod@3';
 
 /**
  * Fetch invoice URL from X-Service for a given policy.
@@ -18,12 +15,19 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) return new Response(JSON.stringify({ error: 'Service unavailable' }), {
+    status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
   const supabase = createClient(supabaseUrl, serviceKey);
 
   try {
-    const { policy_id } = await req.json();
+    const parsed = z.object({ policy_id: z.string().uuid() }).safeParse(await req.json());
+    if (!parsed.success) return new Response(JSON.stringify({ error: parsed.error.flatten() }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+    const { policy_id } = parsed.data;
 
     if (!policy_id) {
       return new Response(JSON.stringify({ error: "policy_id required" }), {
@@ -68,6 +72,14 @@ Deno.serve(async (req) => {
     if (policyType !== "ROAD_SERVICE" && policyType !== "ACCIDENT_FEE_EXEMPTION") {
       return new Response(JSON.stringify({ exists: false, reason: "Not a service policy" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const identities = await loadXServiceIdentities(supabase, [policy_id]);
+    const identity = identities.get(policy_id);
+    if (identity && settings.invoice_base_url) {
+      return new Response(JSON.stringify({ exists: true, invoice_id: identity.id,
+        invoice_url: `${settings.invoice_base_url.replace(/\/+$/, '')}/invoice/${identity.id}` }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 

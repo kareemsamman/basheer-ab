@@ -1,10 +1,19 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { loadXServiceIdentities, readXServicePolicy, remoteDatesMatch, xserviceFunctionUrl } from '../_shared/xserviceIdentity.ts';
+import { z } from 'npm:zod@3';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+const ActionSchema = z.enum(['update', 'cancel', 'delete', 'transfer']);
+const BodySchema = z.object({
+  action: ActionSchema,
+  policy_id: z.string().uuid().optional(),
+  transfer_to_car: z.object({ car_number: z.string().min(1) }).passthrough().optional(),
+  policies: z.array(z.object({ policy_id: z.string().uuid(), action: ActionSchema.optional(),
+    client: z.object({ id_number: z.string().min(1) }).passthrough(),
+    car: z.object({ car_number: z.string().min(1) }).passthrough(),
+    policy_details: z.object({ service_type: z.string().min(1), start_date: z.string().min(10) }).passthrough(),
+  })).min(1).max(500).optional(),
+}).refine(body => Boolean(body.policy_id || body.policies), 'policy_id or policies required');
 
 /**
  * Notify X-Service about policy lifecycle changes: cancel, delete, transfer, update.
@@ -27,12 +36,19 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) return new Response(JSON.stringify({ error: 'Service unavailable' }), {
+    status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
   const supabase = createClient(supabaseUrl, serviceKey);
 
   try {
-    const body = await req.json();
+    const parsed = BodySchema.safeParse(await req.json());
+    if (!parsed.success) return new Response(JSON.stringify({ error: parsed.error.flatten() }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+    const body = parsed.data;
     const { action, policy_id, transfer_to_car, policies } = body;
 
     if (!action || (!policy_id && !policies)) {
@@ -61,21 +77,26 @@ Deno.serve(async (req) => {
       });
     }
 
-    const rawUrl = settings.api_url.replace(/\/+$/, "");
-    const syncUrl = rawUrl.includes("/functions/v1/")
-      ? rawUrl.replace(/ab-sync-receive\/?$/, "ab-sync-update")
-      : `${rawUrl}/functions/v1/ab-sync-update`;
+    const syncUrl = xserviceFunctionUrl(settings.api_url, 'ab-sync-update');
+    const ids = Array.isArray(policies) ? policies.map(p => p.policy_id) : policy_id ? [policy_id] : [];
+    const identities = await loadXServiceIdentities(supabase, ids);
 
     // Batch mode (used by delete-policy edge function)
     if (policies && Array.isArray(policies)) {
       const results = [];
       for (const p of policies) {
+        const identity = identities.get(p.policy_id);
+        if (!identity) {
+          results.push({ policy_id: p.policy_id, ok: false, error: 'No linked X-Service invoice; refusing ambiguous match' });
+          continue;
+        }
+        const remote = identity.number ? null : await readXServicePolicy(settings.api_url, identity);
         const payload = {
           api_key: settings.api_key,
           action: p.action || action,
           customer: p.client,
           car: p.car,
-          policy: p.policy_details,
+          policy: { ...p.policy_details, policy_number: identity.number || remote?.number },
         };
 
         try {
@@ -85,15 +106,16 @@ Deno.serve(async (req) => {
             body: JSON.stringify(payload),
           });
           const respBody = await resp.json().catch(() => null);
-          await logSync(supabase, p.policy_id, resp.ok ? "success" : "failed", action, respBody?.error || null, payload, respBody);
-          results.push({ policy_id: p.policy_id, ok: resp.ok });
+          const ok = resp.ok && respBody?.success === true && respBody?.policy_id === identity.id;
+          await logSync(supabase, p.policy_id, ok ? "success" : "failed", action, ok ? null : respBody?.error || 'X-Service invoice identity mismatch', payload, respBody);
+          results.push({ policy_id: p.policy_id, ok });
         } catch (err) {
           await logSync(supabase, p.policy_id, "failed", action, String(err), payload, null);
           results.push({ policy_id: p.policy_id, ok: false, error: String(err) });
         }
       }
 
-      return new Response(JSON.stringify({ success: true, results }), {
+      return new Response(JSON.stringify({ success: results.every(result => result.ok), results }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -126,6 +148,13 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    const identity = identities.get(policy_id);
+    if (!identity) {
+      return new Response(JSON.stringify({ success: false, error: 'لا توجد فاتورة X-Service مرتبطة؛ لم يتم تعديل أي فاتورة أخرى' }), {
+        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const remoteBefore = await readXServicePolicy(settings.api_url, identity);
 
     // Fetch client
     const { data: client } = await supabase
@@ -186,7 +215,7 @@ Deno.serve(async (req) => {
         service_type: serviceType,
         service_id: policy.road_service_id || policy.accident_fee_service_id || null,
         service_name: serviceName,
-        policy_number: policy.policy_number,
+        policy_number: identity.number || remoteBefore.number,
         start_date: policy.start_date,
         end_date: policy.end_date,
         // For "update" send the customer selling price (matches sync-to-xservice
@@ -211,18 +240,28 @@ Deno.serve(async (req) => {
     });
 
     const responseBody = await response.json().catch(() => null);
+    let success = response.ok && responseBody?.success === true && responseBody?.policy_id === identity.id;
+    let syncError = success ? null : responseBody?.error || 'X-Service invoice identity mismatch';
+    if (success && action === 'update') {
+      const remoteAfter = await readXServicePolicy(settings.api_url, identity);
+      if (!remoteDatesMatch(remoteAfter, identity, policy)) {
+        success = false;
+        syncError = 'تم حفظ تواريخ CRM لكن X-Service لم يطبقها على الفاتورة الأصلية؛ يجب إصلاح تحديث تاريخ البداية في X-Service';
+      }
+    }
 
     await logSync(
       supabase,
       policy_id,
-      response.ok ? "success" : "failed",
+      success ? "success" : "failed",
       action,
-      response.ok ? null : (responseBody?.error || `HTTP ${response.status}`),
+      syncError,
       requestPayload,
       responseBody
     );
 
-    return new Response(JSON.stringify({ success: response.ok, xservice_response: responseBody }), {
+    return new Response(JSON.stringify({ success, error: syncError, xservice_response: responseBody }), {
+      status: success ? 200 : 409,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {
@@ -248,7 +287,7 @@ async function logSync(
       policy_id: policyId,
       status,
       error_message: errorMessage ? `[${action}] ${errorMessage}` : null,
-      request_payload: requestPayload,
+      request_payload: { ...requestPayload, api_key: undefined },
       response_payload: responsePayload,
     });
   } catch (e) {

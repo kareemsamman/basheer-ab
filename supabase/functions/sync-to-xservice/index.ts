@@ -1,22 +1,26 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { loadXServiceIdentities } from '../_shared/xserviceIdentity.ts';
+import { z } from 'npm:zod@3';
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) return new Response(JSON.stringify({ error: 'Service unavailable' }), {
+    status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
   const supabase = createClient(supabaseUrl, serviceKey);
 
   try {
-    const { policy_id } = await req.json();
+    const parsed = z.object({ policy_id: z.string().uuid() }).safeParse(await req.json());
+    if (!parsed.success) return new Response(JSON.stringify({ error: parsed.error.flatten() }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+    const { policy_id } = parsed.data;
     if (!policy_id) {
       return new Response(JSON.stringify({ error: "policy_id required" }), {
         status: 400,
@@ -81,6 +85,18 @@ Deno.serve(async (req) => {
     if (!shouldSync) {
       return new Response(JSON.stringify({ skipped: true, reason: "type not enabled for sync" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    // A retry of an already linked policy is an update, never another creation.
+    const identities = await loadXServiceIdentities(supabase, [policy_id]);
+    if (identities.has(policy_id)) {
+      const result = await fetch(`${supabaseUrl}/functions/v1/notify-xservice-change`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
+        body: JSON.stringify({ action: 'update', policy_id }),
+      });
+      return new Response(await result.text(), {
+        status: result.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 

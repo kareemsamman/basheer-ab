@@ -350,6 +350,7 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
       if (error) throw error;
 
       // Sync package dates if requested
+      let packageDatesSaved = false;
       if (syncPackageDates && packagePolicies.length > 0) {
         const { error: syncError } = await supabase
           .from('policies')
@@ -363,17 +364,26 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
         if (syncError) {
           console.error('Error syncing package dates:', syncError);
           toast({ title: "تنبيه", description: "تم حفظ الوثيقة لكن فشل تحديث باقي الباكيج", variant: "default" });
+        } else {
+          packageDatesSaved = true;
         }
       }
 
       // Notify X-Service about updates to service-type policies (fire-and-forget)
       const serviceTypes = ['ROAD_SERVICE', 'ACCIDENT_FEE_EXEMPTION'];
-      if (serviceTypes.includes(formData.policy_type_parent)) {
+      const serviceIds = new Set<string>();
+      if (serviceTypes.includes(formData.policy_type_parent)) serviceIds.add(policy.id);
+      if (packageDatesSaved) {
+        packagePolicies.filter(p => serviceTypes.includes(p.policy_type_parent)).forEach(p => serviceIds.add(p.id));
+      }
+      for (const serviceId of serviceIds) {
         supabase.functions.invoke('notify-xservice-change', {
-          body: { action: 'update', policy_id: policy.id },
-        }).then(({ error: xErr }) => {
-          if (xErr) console.error('[PolicyEditDrawer] X-Service update sync error:', xErr);
-          else console.log('[PolicyEditDrawer] X-Service update sync sent for', policy.id);
+          body: { action: 'update', policy_id: serviceId },
+        }).then(({ data, error: xErr }) => {
+          if (xErr || data?.success === false) {
+            console.error('[PolicyEditDrawer] X-Service update sync error:', xErr || data?.error);
+            toast({ title: "تم حفظ CRM فقط", description: "لم تتحدث فاتورة X-Service؛ راجع حالة المزامنة", variant: "destructive" });
+          }
         });
       }
 

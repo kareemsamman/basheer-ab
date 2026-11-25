@@ -219,11 +219,12 @@ export default function XServiceSettings() {
 
   const handleRetry = async (logEntry: SyncLogEntry) => {
     toast({ title: "جاري إعادة المحاولة..." });
-    const { error } = await supabase.functions.invoke("sync-to-xservice", {
+    const { data, error } = await supabase.functions.invoke("sync-to-xservice", {
       body: { policy_id: logEntry.policy_id },
     });
-    if (error) {
-      toast({ title: "فشل", description: error.message, variant: "destructive" });
+    if (error || data?.success === false) {
+      toast({ title: "فشل", description: data?.error || "لم يتم تحديث فاتورة X-Service؛ راجع سجل المزامنة", variant: "destructive" });
+      fetchLogs();
     } else {
       toast({ title: "تم إرسال طلب إعادة المزامنة" });
       // Update retried_at
