@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.88.0";
+import { cardForProviderReceipt, tranzilaReceiptUrl } from "../_shared/cardReceipt.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -613,7 +614,7 @@ serve(async (req) => {
     const PAYMENT_SELECT = `
         id, amount, payment_type, payment_date, created_at, refused, created_by_admin_id,
         locked, source, cheque_number, cheque_date, card_last_four, card_expiry,
-        installments_count, tranzila_approval_code, notes,
+        installments_count, tranzila_approval_code, tranzila_receipt_url, notes,
         policy:policies(
           id, policy_number, policy_type_parent, policy_type_child,
           start_date, end_date, insurance_price, group_id,
@@ -696,6 +697,13 @@ serve(async (req) => {
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
+      // Never an אישור תשלום: a card gets Tranzila's קבלה, anything else is refused
+      const { card, error: noReceiptError } = cardForProviderReceipt([payment as any]);
+      const provider = card ? await tranzilaReceiptUrl(supabaseUrl, supabaseServiceKey, card) : { error: noReceiptError };
+      if (!provider.url) {
+        return new Response(JSON.stringify({ error: provider.error }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ receipt_url: provider.url, provider: "tranzila" }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     docPayments.sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
 
