@@ -1,6 +1,5 @@
 # Receipt routing
-- Receipt generators print only stored AB receipts and never an אישור תשלום: without one, a single card payment returns its Tranzila document and anything else is refused; AB numbering must never be invented.
-- Receipt actions open the stored Tranzila document for a card payment that has one (`cardReceiptUrl`); our generator would only produce an אישור תשלום for it.
+- Every received office payment, cards charged through Tranzila included, gets a stored AB receipt from the database; receipt actions print only that receipt and never an אישור תשלום. A payment left without one is issued its receipt on demand through `issue_receipt_for_payment`; the Tranzila document is a separate action.
 - Success-dialog receipt actions share eligible-payment selection from `src/lib/receiptPayments`; automatic חובה entries must never become print or send targets.
 
 # Client numbering

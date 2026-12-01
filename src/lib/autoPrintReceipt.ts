@@ -31,8 +31,7 @@ export async function autoPrintPaymentReceipt(
   const w = printWindow !== undefined ? printWindow : openReceiptPrintWindow();
 
   try {
-    // Only payments with a receipt of ours are printed. A card charged through
-    // Tranzila gets Tranzila's receipt, and ELZAMI placeholders get none.
+    // Only payments with a receipt of ours are printed; ELZAMI placeholders get none.
     const { data: receipts, error: receiptsError } = await supabase
       .from("receipts")
       .select("id")
@@ -42,7 +41,7 @@ export async function autoPrintPaymentReceipt(
     if (receiptsError) throw receiptsError;
     if (!receipts?.length) {
       if (w) w.close();
-      toast.info("لا توجد קבלה من نظامنا لهذه الدفعة (البطاقة تصدر لها קבלה من ترانزيلا)");
+      toast.info("لا توجد קבלה لهذه الدفعة");
       return;
     }
 

@@ -5550,6 +5550,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      issue_receipt_for_payment: {
+        Args: { p_payment_id: string }
+        Returns: undefined
+      }
       report_client_debts:
         | {
             Args: {

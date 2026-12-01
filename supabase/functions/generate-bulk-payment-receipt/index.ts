@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.88.0";
-import { cardForProviderReceipt, NO_RECEIPT_ERROR, tranzilaReceiptUrl } from "../_shared/cardReceipt.ts";
+import { issueMissingReceipts, NO_RECEIPT_ERROR } from "../_shared/receiptIssue.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -618,14 +618,22 @@ serve(async (req) => {
 
     // The receipts table decides what is printed: a payment is on the קבלה
     // only when it has a receipt that is not cancelled (the database gives
-    // none to ELZAMI placeholders, ₪0 or Tranzila card payments). A failed
+    // none to ELZAMI placeholders or ₪0 payments). A failed
     // lookup must not turn a receipt into a confirmation.
     const RECEIPT_SELECT = "payment_id, receipt_number, issue_date, cancelled_at, legacy_numbering";
-    const { data: requestedReceipts, error: receiptsError } = await supabase
-      .from("receipts")
-      .select(RECEIPT_SELECT)
-      .in("payment_id", receivedPayments.map((p: any) => p.id));
-    if (receiptsError) throw receiptsError;
+    const readReceipts = async () => {
+      const { data, error } = await supabase
+        .from("receipts")
+        .select(RECEIPT_SELECT)
+        .in("payment_id", receivedPayments.map((p: any) => p.id));
+      if (error) throw error;
+      return data || [];
+    };
+    let requestedReceipts = await readReceipts();
+    // Payments recorded without a receipt (cards, while those got none) get their AB קבלה now
+    if (await issueMissingReceipts(supabase, receivedPayments as any[], requestedReceipts)) {
+      requestedReceipts = await readReceipts();
+    }
 
     let docReceipts = (requestedReceipts || []).filter((r: any) => !r.cancelled_at);
     const docNumbers = [...new Set(docReceipts.map((r: any) => r.receipt_number))];
@@ -656,8 +664,7 @@ serve(async (req) => {
       }
       paymentsFinal = [...payments, ...otherLines].filter((p: any) => docPaymentIds.has(p.id) && !p.refused);
     } else {
-      // No receipt of ours (a card charged through Tranzila, which issues its
-      // own): only a payment confirmation, never with ELZAMI placeholders
+      // No receipt of ours: nothing is printed, least of all ELZAMI placeholders
       paymentsFinal = receivedPayments.filter((p: any) =>
         !p.locked && p.source !== 'system' && Number(p.amount) > 0 &&
         p.policy?.policy_type_parent !== 'ELZAMI'
@@ -674,14 +681,9 @@ serve(async (req) => {
       );
     }
 
-    // Never an אישור תשלום: a card gets Tranzila's קבלה, anything else is refused
+    // Never an אישור תשלום
     if (docReceipts.length === 0) {
-      const { card, error: noReceiptError } = cardForProviderReceipt(paymentsFinal);
-      const provider = card ? await tranzilaReceiptUrl(supabaseUrl, supabaseServiceKey, card) : { error: noReceiptError };
-      if (!provider.url) {
-        return new Response(JSON.stringify({ error: provider.error }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ receipt_url: provider.url, provider: "tranzila" }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ error: NO_RECEIPT_ERROR }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // The total is what this document lists

@@ -30,7 +30,6 @@ import type { Enums } from "@/integrations/supabase/types";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtils";
 import { useAuth } from "@/hooks/useAuth";
 import { collectedTotal, isCollectedPayment } from "@/lib/packagePayments";
-import { cardReceiptUrl } from "@/lib/receiptPayments";
 
 interface PaymentImage {
   id: string;
@@ -929,11 +928,7 @@ export function PolicyPaymentsSection({
                     variant="ghost" 
                     size="icon" 
                     className="h-8 w-8 text-primary hover:text-primary hover:bg-primary/10" 
-                    onClick={() => {
-                      const cardUrl = cardReceiptUrl(payment);
-                      if (cardUrl) window.open(cardUrl, '_blank', 'noopener,noreferrer');
-                      else handleGenerateReceipt(payment.id);
-                    }}
+                    onClick={() => handleGenerateReceipt(payment.id)}
                     disabled={generatingReceipt === payment.id}
                     title="إيصال دفع"
                   >
