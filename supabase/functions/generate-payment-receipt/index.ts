@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.88.0";
-import { cardForProviderReceipt, tranzilaReceiptUrl } from "../_shared/cardReceipt.ts";
+import { cardForProviderReceipt, NO_RECEIPT_ERROR, tranzilaReceiptUrl } from "../_shared/cardReceipt.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -722,8 +722,11 @@ serve(async (req) => {
     }
     const subjectText = buildSubjectText(docPayments, packagePolicies);
 
-    // Without a number the document is only a payment confirmation
     const receiptNumber = formatReceiptNumbers(docReceipts.map((r: any) => r.receipt_number));
+    // A document without a receipt number would be an אישור תשלום: never issue one
+    if (!receiptNumber) {
+      return new Response(JSON.stringify({ error: NO_RECEIPT_ERROR }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     // The receipt's date is the day it was issued
     const issueDate = docReceipts.map((r: any) => r.issue_date).filter(Boolean).sort()[0] || null;
     const totalAmount = docPayments.reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0);
