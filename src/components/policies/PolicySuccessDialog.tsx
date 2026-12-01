@@ -11,7 +11,7 @@ import { Separator } from "@/components/ui/separator";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { autoPrintPaymentReceipt } from "@/lib/autoPrintReceipt";
-import { receiptErrorMessage, selectReceiptPayments } from "@/lib/receiptPayments";
+import { cardReceiptUrl, receiptErrorMessage, selectReceiptPayments } from "@/lib/receiptPayments";
 import { Printer, MessageSquare, MessageCircle, X, Loader2, Check, AlertCircle, Receipt, FileText } from "lucide-react";
 
 
@@ -141,12 +141,27 @@ export function PolicySuccessDialog({
 
   const extractErrorMessage = receiptErrorMessage;
 
-  const generateReceipt = () => supabase.functions.invoke(
-    paymentIds.length > 1 ? 'generate-bulk-payment-receipt' : 'generate-payment-receipt',
-    { body: paymentIds.length > 1
-      ? { payment_ids: paymentIds, total_amount: paymentsTotal }
-      : { payment_id: paymentIds[0] } }
-  );
+  const generateReceipt = async () => {
+    if (paymentIds.length === 1) {
+      // Read fresh: Tranzila's קבלה can arrive after the dialog loaded its payments.
+      const { data: single } = await supabase
+        .from('policy_payments')
+        .select('payment_type, refused, tranzila_receipt_url')
+        .eq('id', paymentIds[0])
+        .maybeSingle();
+      const cardUrl = cardReceiptUrl(single);
+      if (cardUrl) {
+        setTranzilaInvoiceUrl(cardUrl);
+        return { data: { receipt_url: cardUrl } as { receipt_url?: string; error?: string }, error: null };
+      }
+    }
+    return supabase.functions.invoke(
+      paymentIds.length > 1 ? 'generate-bulk-payment-receipt' : 'generate-payment-receipt',
+      { body: paymentIds.length > 1
+        ? { payment_ids: paymentIds, total_amount: paymentsTotal }
+        : { payment_id: paymentIds[0] } }
+    );
+  };
 
   const handlePrintInvoice = async () => {
     setPrintingInvoice(true);

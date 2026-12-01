@@ -1,5 +1,6 @@
 # Receipt routing
 - Receipt generators and automatic printing retain the behavior before the provider-routing change; AB numbering comes only from stored receipts, so reverting printing must not invent receipt records or numbers.
+- Receipt actions open the stored Tranzila document for a card payment that has one (`cardReceiptUrl`); our generator would only produce an אישור תשלום for it.
 - Success-dialog receipt actions share eligible-payment selection from `src/lib/receiptPayments`; automatic חובה entries must never become print or send targets.
 
 # Client numbering

@@ -13,6 +13,16 @@ export function selectReceiptPayments<T extends ReceiptCandidate>(payments: T[])
     payment.policy?.policy_type_parent !== 'ELZAMI');
 }
 
+/** A card charged through Tranzila already has its official קבלה there; ours would only be an אישור תשלום. */
+export function cardReceiptUrl(payment: {
+  payment_type?: string | null;
+  refused?: boolean | null;
+  tranzila_receipt_url?: string | null;
+} | null | undefined): string | null {
+  if (!payment || payment.payment_type !== 'visa' || payment.refused) return null;
+  return payment.tranzila_receipt_url || null;
+}
+
 export async function receiptErrorMessage(result: {
   data?: { error?: string } | null;
   error?: { message?: string; context?: Response } | string | null;

@@ -97,7 +97,7 @@ import { ChequeImageGallery } from '@/components/shared/ChequeImageGallery';
 import { groupChequesByReceipt, getChequeState, summarizeChequeStates, type ChequeReceiptGroup } from '@/lib/chequeReceiptGroups';
 import { useBranches } from '@/hooks/useBranches';
 import { useAuth } from '@/hooks/useAuth';
-import { selectReceiptPayments } from '@/lib/receiptPayments';
+import { cardReceiptUrl, selectReceiptPayments } from '@/lib/receiptPayments';
 import type { RenewalData } from '@/components/policies/wizard/types';
 
 interface Client {
@@ -1204,7 +1204,11 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
         )}
         {selectReceiptPayments(records).length > 0 && (
         <DropdownMenuItem
-          onClick={() => handleGeneratePaymentReceipt(records[0].id)}
+          onClick={() => {
+            const cardUrl = cardReceiptUrl(records[0]);
+            if (cardUrl) window.open(cardUrl, '_blank', 'noopener,noreferrer');
+            else handleGeneratePaymentReceipt(records[0].id);
+          }}
           disabled={generatingReceipt === records[0].id}
         >
           {generatingReceipt === records[0].id ? (
