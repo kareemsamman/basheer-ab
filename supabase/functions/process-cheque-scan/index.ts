@@ -248,7 +248,7 @@ serve(async (req) => {
       );
     }
 
-    console.log(`Processing ${images.length} image(s) for cheque detection with gemini-2.5-flash`);
+    console.log(`Processing ${images.length} image(s) for cheque detection with gemini-3.8-flash`);
 
     // Process all images in parallel for speed
     const imageResults = await Promise.all(
@@ -263,7 +263,7 @@ serve(async (req) => {
         console.log(`[Parallel] Starting image ${imgIndex + 1}/${images.length}...`);
 
         try {
-          // Use OpenRouter API with gemini-2.5-flash
+          // Use OpenRouter API with gemini-3.8-flash
           const aiResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
             headers: {
@@ -273,7 +273,7 @@ serve(async (req) => {
               "X-Title": "AB Insurance CRM - Cheque Scanner",
             },
             body: JSON.stringify({
-              model: "google/gemini-2.5-flash",
+              model: "google/gemini-3.8-flash",
               messages: [
                 {
                   role: "user",
