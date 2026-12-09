@@ -181,7 +181,7 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
       if (error) {
         const status = error.context?.status;
         throw new Error(status === 403 || status === 404
-          ? 'لا تملك صلاحية حذف هذا الملف؛ الموظف يحذف الملفات التي رفعها، والمدير يستطيع حذف جميع الملفات.'
+          ? 'الملف غير موجود أو خارج صلاحيات وصولك لملفات الزبائن.'
           : 'فشل حذف الملف، حاول مرة أخرى.');
       }
       if (!data?.success || data.deletedCount !== 1) {

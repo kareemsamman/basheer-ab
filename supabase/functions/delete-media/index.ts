@@ -1,10 +1,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { canDeleteVisibleMedia } from './permissions.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const BodySchema = z.object({ fileIds: z.array(z.string().uuid()).min(1).max(100) });
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -21,9 +21,15 @@ serve(async (req) => {
     }
 
     // Initialize Supabase client
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const publishableKey = Deno.env.get('SUPABASE_ANON_KEY');
+    if (!supabaseUrl || !supabaseKey || !publishableKey) throw new Error('Missing server configuration');
     const supabase = createClient(supabaseUrl, supabaseKey);
+    const callerClient = createClient(supabaseUrl, publishableKey, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     // Verify user
     const token = authHeader.replace('Bearer ', '');
@@ -61,25 +67,22 @@ serve(async (req) => {
     const isAdmin = !!roleData;
 
     // Get file IDs from request body
-    const { fileIds } = await req.json();
-
-    if (!fileIds || !Array.isArray(fileIds) || fileIds.length === 0) {
-      return new Response(JSON.stringify({ error: 'No file IDs provided' }), {
+    const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: 'Invalid file IDs' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // Get files to delete (check ownership if not admin)
-    let query = supabase
+    const fileIds = [...new Set(parsed.data.fileIds)];
+
+    // Caller RLS enforces existing branch access before privileged deletion.
+    const query = callerClient
       .from('media_files')
-      .select('id, storage_path, uploaded_by')
+      .select('id, storage_path, uploaded_by, entity_type')
       .in('id', fileIds)
       .is('deleted_at', null);
-
-    if (!isAdmin) {
-      query = query.eq('uploaded_by', user.id);
-    }
 
     const { data: files, error: fetchError } = await query;
 
@@ -91,7 +94,7 @@ serve(async (req) => {
       });
     }
 
-    if (!files || files.length === 0) {
+    if (!files || files.length !== fileIds.length || files.some(file => !canDeleteVisibleMedia(file, user.id, isAdmin))) {
       return new Response(JSON.stringify({ error: 'No files found or unauthorized' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -104,6 +107,7 @@ serve(async (req) => {
 
     if (BUNNY_API_KEY && BUNNY_STORAGE_ZONE) {
       for (const file of files) {
+        if (!file.storage_path) continue;
         try {
           const deleteUrl = `https://storage.bunnycdn.com/${BUNNY_STORAGE_ZONE}/${file.storage_path}`;
           console.log(`Deleting from Bunny: ${deleteUrl}`);

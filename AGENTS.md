@@ -21,4 +21,4 @@
 - Resolve lifecycle targets from original stored X-Service creation acknowledgements, never from changed dates or CRM policy numbers, and verify updated dates on the same remote invoice before reporting sync success; duplicate car/service records otherwise make updates ambiguous.
 
 # Client media deletion
-- Client file deletion uses the existing authenticated `delete-media` function and checks its confirmed result before removing a tile; preserve server-side ownership/admin checks and never delete client, policy, or payment records.
+- Client file deletion uses authenticated `delete-media`, reads candidates through caller RLS before privileged deletion, and checks confirmed results before removing tiles; enforce existing branch visibility and keep uploader/admin restrictions for unrelated media. Never delete client, policy, or payment records.

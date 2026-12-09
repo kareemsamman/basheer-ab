@@ -1,4 +1,5 @@
 # Client files
+- [x] Active workers can delete visible customer attachments regardless of uploader. Three tests passed; actual worker UI deleted an admin-owned test attachment and reload confirmed removal. Unrelated media and out-of-branch requests were rejected with stored rows unchanged. Temporary records cleaned up.
 - [x] Added visible per-file deletion with confirmation using existing server authorization. Authenticated test confirmed cancellation preserves the file and confirmed deletion persists after reload; temporary client/file cleaned up. No customer files deleted.
 
 # X-Service invoice 26001700 dates
