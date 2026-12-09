@@ -2454,12 +2454,14 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
         open={editPaymentDialogOpen}
         onOpenChange={setEditPaymentDialogOpen}
         payment={editingPayment}
+        clientId={client.id}
         onSuccess={async () => {
           setEditingPayment(null);
           // Refresh payment-related data
           await Promise.all([
             fetchPaymentSummary(),
             fetchPayments(),
+            fetchPolicies(),
           ]);
         }}
       />

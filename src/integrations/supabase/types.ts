@@ -5554,6 +5554,14 @@ export type Database = {
         Args: { p_payment_id: string }
         Returns: undefined
       }
+      move_payment_to_policy: {
+        Args: {
+          p_payment_id: string
+          p_reduce_source_commission?: boolean
+          p_target_policy_id: string
+        }
+        Returns: undefined
+      }
       report_client_debts:
         | {
             Args: {

@@ -23,7 +23,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Loader2, FileImage, ExternalLink } from "lucide-react";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtils";
-import { getInsuranceTypeLabel } from "@/lib/insuranceTypes";
+import { getInsuranceTypeLabel, type PolicyTypeParent, type PolicyTypeChild } from "@/lib/insuranceTypes";
 
 interface PaymentRecord {
   id: string;
@@ -50,6 +50,27 @@ interface PaymentEditDialogProps {
   onOpenChange: (open: boolean) => void;
   payment: PaymentRecord | null;
   onSuccess: () => void;
+  clientId?: string;
+}
+
+interface ClientPolicyOption {
+  id: string;
+  policy_type_parent: string;
+  policy_type_child: string | null;
+  insurance_price: number;
+  office_commission: number | null;
+  start_date: string | null;
+  policy_number: string | null;
+  cancelled: boolean | null;
+  transferred: boolean | null;
+  car: { car_number: string | null } | null;
+}
+
+function moveErrorMessage(message: string | undefined): string {
+  if (message?.includes('Payment total exceeds')) {
+    return 'الوثيقة المختارة مدفوعة بالكامل. خفّض الدفعة الزائدة عليها أولاً (مثلاً الكاش) ثم انقل الدفعة';
+  }
+  return message || 'فشل في نقل الدفعة';
 }
 
 const policyTypeLabels: Record<string, string> = {
@@ -79,8 +100,61 @@ export function PaymentEditDialog({
   onOpenChange,
   payment,
   onSuccess,
+  clientId,
 }: PaymentEditDialogProps) {
   const [saving, setSaving] = useState(false);
+  const [clientPolicies, setClientPolicies] = useState<ClientPolicyOption[]>([]);
+  const [targetPolicyId, setTargetPolicyId] = useState('');
+  const [reduceCommission, setReduceCommission] = useState(false);
+  const [moving, setMoving] = useState(false);
+
+  useEffect(() => {
+    setTargetPolicyId('');
+    setReduceCommission(false);
+    if (!open || !clientId) return;
+    let cancelled = false;
+    supabase
+      .from('policies')
+      .select('id, policy_type_parent, policy_type_child, insurance_price, office_commission, start_date, policy_number, cancelled, transferred, car:cars(car_number)')
+      .eq('client_id', clientId)
+      .is('deleted_at', null)
+      .order('start_date', { ascending: false })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error('Error loading client policies:', error);
+          return;
+        }
+        setClientPolicies(((data || []) as unknown as ClientPolicyOption[])
+          .filter(p => !p.cancelled && !p.transferred));
+      });
+    return () => { cancelled = true; };
+  }, [open, clientId, payment?.id]);
+
+  const sourcePolicy = clientPolicies.find(p => p.id === payment?.policy_id);
+  const sourceCommission = sourcePolicy?.office_commission || 0;
+  const moveTargets = clientPolicies.filter(p => p.id !== payment?.policy_id);
+
+  const handleMove = async () => {
+    if (!payment || !targetPolicyId) return;
+    setMoving(true);
+    try {
+      const { error } = await supabase.rpc('move_payment_to_policy', {
+        p_payment_id: payment.id,
+        p_target_policy_id: targetPolicyId,
+        p_reduce_source_commission: reduceCommission,
+      });
+      if (error) throw error;
+      toast.success('تم نقل الدفعة');
+      onSuccess();
+      onOpenChange(false);
+    } catch (error) {
+      console.error('Error moving payment:', error);
+      toast.error(moveErrorMessage((error as { message?: string } | null)?.message));
+    } finally {
+      setMoving(false);
+    }
+  };
   const [formData, setFormData] = useState({
     amount: 0,
     payment_type: 'cash',
@@ -283,6 +357,52 @@ export function PaymentEditDialog({
               <Badge variant="destructive" className="mr-2">راجع</Badge>
             )}
           </div>
+
+          {/* Move to another policy of the same client */}
+          {clientId && !isLocked && !payment.refused && moveTargets.length > 0 && (
+            <div className="space-y-2 border-t pt-4">
+              <Label>نقل الدفعة لوثيقة أخرى</Label>
+              <p className="text-xs text-muted-foreground">
+                لدفعة مسبقة دفعها العميل على وثيقة سابقة. التاريخ وطريقة الدفع والوصل يبقون كما هم.
+              </p>
+              <Select value={targetPolicyId} onValueChange={setTargetPolicyId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="اختر الوثيقة" />
+                </SelectTrigger>
+                <SelectContent>
+                  {moveTargets.map(p => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {getInsuranceTypeLabel(p.policy_type_parent as PolicyTypeParent, p.policy_type_child as PolicyTypeChild | null)}
+                      {p.car?.car_number ? ` - ${p.car.car_number}` : ''}
+                      {p.start_date ? ` - ${p.start_date}` : ''}
+                      {` (₪${(p.insurance_price + (p.office_commission || 0)).toLocaleString()})`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {sourceCommission > 0 && (
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    id="reduce-commission"
+                    checked={reduceCommission}
+                    onCheckedChange={(checked) => setReduceCommission(checked === true)}
+                  />
+                  <Label htmlFor="reduce-commission" className="cursor-pointer text-sm">
+                    المبلغ كان مسجّل كعمولة مكتب على هذه الوثيقة - اخصمه من العمولة (₪{sourceCommission.toLocaleString()})
+                  </Label>
+                </div>
+              )}
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={handleMove}
+                disabled={!targetPolicyId || moving || saving}
+              >
+                {moving ? <Loader2 className="h-4 w-4 ml-2 animate-spin" /> : null}
+                نقل الدفعة
+              </Button>
+            </div>
+          )}
         </div>
 
         <DialogFooter className="gap-2">
