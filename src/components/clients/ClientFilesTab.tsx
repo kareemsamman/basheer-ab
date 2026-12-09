@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card } from '@/components/ui/card';
-import { FileText, FileImage, FileVideo, Download, Search, Eye, Loader2, Plus, ExternalLink, FolderOpen } from 'lucide-react';
+import { DeleteConfirmDialog } from '@/components/shared/DeleteConfirmDialog';
+import { FileText, FileImage, FileVideo, Download, Search, Eye, Loader2, Plus, ExternalLink, FolderOpen, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getInsuranceTypeLabel, type PolicyTypeParent, type PolicyTypeChild } from '@/lib/insuranceTypes';
 
@@ -57,6 +58,8 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
   const [filterType, setFilterType] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [showUploader, setShowUploader] = useState(false);
+  const [fileToDelete, setFileToDelete] = useState<MediaFile | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchFiles = useCallback(async () => {
     setLoading(true);
@@ -163,6 +166,35 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
       URL.revokeObjectURL(blobUrl);
     } catch {
       toast.error('فشل تحميل الملف');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!fileToDelete || deleting) return;
+
+    const file = fileToDelete;
+    setDeleting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('delete-media', {
+        body: { fileIds: [file.id] },
+      });
+      if (error) {
+        const status = error.context?.status;
+        throw new Error(status === 403 || status === 404
+          ? 'لا تملك صلاحية حذف هذا الملف؛ الموظف يحذف الملفات التي رفعها، والمدير يستطيع حذف جميع الملفات.'
+          : 'فشل حذف الملف، حاول مرة أخرى.');
+      }
+      if (!data?.success || data.deletedCount !== 1) {
+        throw new Error('لم يتم حذف الملف، حاول مرة أخرى.');
+      }
+      setFiles(current => current.filter(item => item.id !== file.id));
+      setPreviewFile(current => current?.id === file.id ? null : current);
+      setFileToDelete(null);
+      toast.success('تم حذف الملف بنجاح');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'فشل حذف الملف');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -299,13 +331,15 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
                   </Badge>
                 </div>
 
-                {/* Hover Actions */}
-                <div className="absolute top-1 left-1 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                {/* Actions remain visible for touch and keyboard users. */}
+                <div className="absolute top-1 left-1 flex flex-wrap justify-end gap-1 max-w-[calc(100%-0.5rem)]">
                   {canPreview && !isExternal && (
                     <Button
                       variant="secondary"
                       size="icon"
                       className="h-7 w-7"
+                      aria-label={`معاينة ${file.original_name}`}
+                      title="معاينة الملف"
                       onClick={e => {
                         e.stopPropagation();
                         setPreviewFile(file);
@@ -319,6 +353,8 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
                       variant="secondary"
                       size="icon"
                       className="h-7 w-7"
+                      aria-label={`فتح ${file.original_name}`}
+                      title="فتح الرابط"
                       onClick={e => {
                         e.stopPropagation();
                         window.open(file.cdn_url, '_blank');
@@ -331,6 +367,8 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
                       variant="secondary"
                       size="icon"
                       className="h-7 w-7"
+                      aria-label={`تنزيل ${file.original_name}`}
+                      title="تنزيل الملف"
                       onClick={e => {
                         e.stopPropagation();
                         handleDownload(file);
@@ -339,6 +377,22 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
                       <Download className="h-3.5 w-3.5" />
                     </Button>
                   )}
+                  <Button
+                    variant="destructive"
+                    size="icon"
+                    className="h-7 w-7"
+                    aria-label={`حذف ${file.original_name}`}
+                    title="حذف الملف"
+                    disabled={deleting}
+                    onClick={e => {
+                      e.stopPropagation();
+                      setFileToDelete(file);
+                    }}
+                  >
+                    {deleting && fileToDelete?.id === file.id
+                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      : <Trash2 className="h-3.5 w-3.5" />}
+                  </Button>
                 </div>
               </div>
             );
@@ -347,6 +401,14 @@ export function ClientFilesTab({ clientId }: ClientFilesTabProps) {
       )}
 
       {/* Preview Gallery */}
+      <DeleteConfirmDialog
+        open={fileToDelete !== null}
+        onOpenChange={open => { if (!open && !deleting) setFileToDelete(null); }}
+        onConfirm={handleDelete}
+        title="حذف الملف"
+        description={`هل أنت متأكد من حذف «${fileToDelete?.original_name || ''}»؟ لن يتم حذف الزبون أو وثائق التأمين أو الدفعات.`}
+        loading={deleting}
+      />
       <FilePreviewGallery
         file={previewFile}
         allFiles={allPreviewable}

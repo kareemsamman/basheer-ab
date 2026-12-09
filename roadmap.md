@@ -1,3 +1,6 @@
+# Client files
+- [x] Added visible per-file deletion with confirmation using existing server authorization. Authenticated test confirmed cancellation preserves the file and confirmed deletion persists after reload; temporary client/file cleaned up. No customer files deleted.
+
 # X-Service invoice 26001700 dates
 - [x] Fixed exact original-invoice identity for lifecycle updates/retries/invoice lookup; shared identity tests pass and deployed functions now verify dates on the same invoice. Single-policy package-date changes now notify related service policies and both edit screens report sync failure.
 - [x] Applied the saved dates to invoice 26001700 only; its end is now 30/11/2027, price remains 800, and the receiver's ignored start-date change is correctly logged as failed rather than success.
