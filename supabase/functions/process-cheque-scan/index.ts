@@ -295,12 +295,13 @@ serve(async (req) => {
             const errorText = await aiResponse.text();
             console.error(`[Parallel] AI API error for image ${imgIndex + 1}:`, aiResponse.status, errorText);
             
-            return { 
-              imgIndex, 
-              imageBase64, 
-              cheques: [], 
+            return {
+              imgIndex,
+              imageBase64,
+              cheques: [],
               rotation: 0,
-              error: aiResponse.status === 429 ? "rate_limit" : aiResponse.status === 402 ? "payment_required" : "api_error" 
+              error: aiResponse.status === 429 ? "rate_limit" : aiResponse.status === 402 ? "payment_required" : "api_error",
+              detail: `AI ${aiResponse.status}: ${errorText.substring(0, 300)}`,
             };
           }
 
@@ -308,8 +309,11 @@ serve(async (req) => {
           const content = aiData.choices?.[0]?.message?.content;
 
           if (!content) {
-            console.error(`[Parallel] No content in AI response for image ${imgIndex + 1}`);
-            return { imgIndex, imageBase64, cheques: [], rotation: 0, error: null };
+            console.error(`[Parallel] No content in AI response for image ${imgIndex + 1}`, JSON.stringify(aiData).substring(0, 500));
+            return {
+              imgIndex, imageBase64, cheques: [], rotation: 0, error: "api_error",
+              detail: `AI empty: ${JSON.stringify(aiData?.error ?? aiData).substring(0, 300)}`,
+            };
           }
 
           console.log(`[Parallel] AI response for image ${imgIndex + 1}:`, content.substring(0, 500));
@@ -320,7 +324,10 @@ serve(async (req) => {
           return { imgIndex, imageBase64, cheques, rotation, error: null };
         } catch (err) {
           console.error(`[Parallel] Error processing image ${imgIndex + 1}:`, err);
-          return { imgIndex, imageBase64, cheques: [], rotation: 0, error: "exception" };
+          return {
+            imgIndex, imageBase64, cheques: [], rotation: 0, error: "exception",
+            detail: err instanceof Error ? err.message : String(err),
+          };
         }
       })
     );
@@ -344,6 +351,20 @@ serve(async (req) => {
           success: false, 
           error: "payment_required",
           message: "نفد رصيد OpenRouter. يرجى شحن الحساب." 
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Every image failed at the AI call: report it instead of "no cheques found"
+    const failed = imageResults.filter(r => r.error === "api_error" || r.error === "exception");
+    if (failed.length === imageResults.length) {
+      const detail = (failed[0] as { detail?: string }).detail || "";
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: "server_error",
+          message: `فشل الاتصال بخدمة قراءة الشيكات. ${detail}`.trim(),
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
