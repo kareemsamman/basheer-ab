@@ -121,6 +121,12 @@ Deno.serve(async (req) => {
     }
 
     // Single policy mode (cancel / transfer from frontend)
+    if (!policy_id) {
+      return new Response(JSON.stringify({ error: 'policy_id required for single policy mode' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     const { data: policy, error: policyErr } = await supabase
       .from("policies")
       .select(`

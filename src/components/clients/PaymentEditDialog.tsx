@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/select";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { supabase } from "@/integrations/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { toast } from "sonner";
 import { Loader2, FileImage, ExternalLink } from "lucide-react";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtils";
@@ -44,6 +46,22 @@ interface PaymentRecord {
     insurance_price: number;
   } | null;
 }
+
+// Keep newly migrated RPC types local until generated types catch up.
+type PaymentDatabase = Omit<Database, 'public'> & {
+  public: Omit<Database['public'], 'Functions'> & {
+    Functions: Database['public']['Functions'] & {
+      move_payment_to_policy: {
+        Args: {
+          p_payment_id: string;
+          p_target_policy_id: string;
+          p_reduce_source_commission?: boolean;
+        };
+        Returns: undefined;
+      };
+    };
+  };
+};
 
 interface PaymentEditDialogProps {
   open: boolean;
@@ -139,7 +157,7 @@ export function PaymentEditDialog({
     if (!payment || !targetPolicyId) return;
     setMoving(true);
     try {
-      const { error } = await supabase.rpc('move_payment_to_policy', {
+      const { error } = await (supabase as SupabaseClient<PaymentDatabase>).rpc('move_payment_to_policy', {
         p_payment_id: payment.id,
         p_target_policy_id: targetPolicyId,
         p_reduce_source_commission: reduceCommission,

@@ -22,3 +22,6 @@
 
 # Client media deletion
 - Client file deletion uses authenticated `delete-media`, reads candidates through caller RLS before privileged deletion, and checks confirmed results before removing tiles; enforce existing branch visibility and keep uploader/admin restrictions for unrelated media. Never delete client, policy, or payment records.
+
+# Generated RPC types
+- Extend database types locally for migrated RPCs missing from generated definitions; never edit managed generated files or erase argument types.
