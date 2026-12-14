@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
+import nodemailer from "npm:nodemailer@6.9.16";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -66,16 +66,11 @@ serve(async (req) => {
     console.log(`SMTP User: ${smtpUser}, Secure: ${smtpSecure}`);
 
     try {
-      const client = new SMTPClient({
-        connection: {
-          hostname: smtpHost,
-          port: smtpPort,
-          tls: smtpSecure,
-          auth: {
-            username: smtpUser,
-            password: smtpPassword,
-          },
-        },
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPassword },
       });
 
       // Plain text version (important fallback for email clients)
@@ -112,18 +107,17 @@ Secure: ${smtpSecure ? 'Yes (TLS)' : 'No'}`;
 </body>
 </html>`;
 
-      // Let denomailer handle encoding automatically
-      // Provide subject as normal UTF-8 string, text (content), and html
-      await client.send({
-        from: smtpUser,
+      // nodemailer writes RFC 5322 headers (From, Date, Message-ID) that Gmail requires
+      const info = await transporter.sendMail({
+        from: { name: "AB Insurance CRM", address: smtpUser },
         to: testEmail,
         subject: "اختبار إعدادات SMTP - AB Insurance CRM",
-        content: textContent,
+        text: textContent,
         html: htmlContent,
       });
 
-      await client.close();
-      
+      console.log("SMTP response:", info.response, "messageId:", info.messageId);
+
       console.log("Test email sent successfully");
 
       return new Response(
