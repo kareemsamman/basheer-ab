@@ -4,6 +4,7 @@ import { useBranches } from "@/hooks/useBranches";
 import { supabase } from "@/integrations/supabase/client";
 import { digitsOnly, isValidIsraeliId, isValidPhoneNumber10, hasRequiredClientPhone } from "@/lib/validation";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
+import { calculateRenewalPolicyDates } from "@/lib/policyDates";
 import type {
   InsuranceCategory,
   Client,
@@ -176,16 +177,11 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
         let newEndDate = getInitialEndDate();
         
         if (renewalData.originalEndDate) {
-          const origEnd = new Date(renewalData.originalEndDate);
-          const start = new Date(origEnd);
-          start.setDate(start.getDate() + 1);
-          
-          const end = new Date(start);
-          end.setFullYear(end.getFullYear() + 1);
-          end.setDate(end.getDate() - 1);
-          
-          newStartDate = start.toISOString().split('T')[0];
-          newEndDate = end.toISOString().split('T')[0];
+          const renewalDates = calculateRenewalPolicyDates(renewalData.originalEndDate);
+          if (renewalDates.startDate) {
+            newStartDate = renewalDates.startDate;
+            newEndDate = renewalDates.endDate;
+          }
         }
 
         // 5. Set policy form

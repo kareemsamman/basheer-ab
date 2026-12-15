@@ -1,10 +1,17 @@
-import { addYears, format, isValid, parseISO, subDays } from 'date-fns';
+import { addDays, addYears, format, isValid, parseISO, subDays } from 'date-fns';
 
 // Policy periods are local calendar dates, never UTC timestamps.
 export function calculatePolicyEndDate(startDate: string): string {
   const start = parseISO(startDate);
   if (!isValid(start)) return '';
   return format(subDays(addYears(start, 1), 1), 'yyyy-MM-dd');
+}
+
+export function calculateRenewalPolicyDates(originalEndDate: string): { startDate: string; endDate: string } {
+  const start = addDays(parseISO(originalEndDate), 1);
+  if (!isValid(start)) return { startDate: '', endDate: '' };
+  const startDate = format(start, 'yyyy-MM-dd');
+  return { startDate, endDate: calculatePolicyEndDate(startDate) };
 }
 
 export function getPolicyDateChanges(

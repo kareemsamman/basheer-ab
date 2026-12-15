@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import '@/types/scanner.d.ts';
 import { cn } from "@/lib/utils";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
+import { calculatePolicyEndDate } from "@/lib/policyDates";
 import { PricingCard } from "./PricingCard";
 import { PackageBuilderSection } from "./PackageBuilderSection";
 import type {
@@ -40,7 +41,7 @@ interface Step3Props {
   
   // Policy form
   policy: PolicyForm;
-  setPolicy: (policy: PolicyForm) => void;
+  setPolicy: Dispatch<SetStateAction<PolicyForm>>;
   
   // Companies & Brokers
   companies: Company[];
@@ -149,6 +150,9 @@ export function Step3PolicyDetails({
   errors,
   clientLessThan24,
 }: Step3Props) {
+  const updatePolicy = (changes: Partial<PolicyForm>) => {
+    setPolicy(current => ({ ...current, ...changes }));
+  };
   
   const insuranceInputRef = useRef<HTMLInputElement>(null);
   const crmInputRef = useRef<HTMLInputElement>(null);
@@ -330,7 +334,7 @@ export function Step3PolicyDetails({
         && companies.length > 0) {
       const companyX = companies.find(c => c.id === COMPANY_X_ID);
       if (companyX) {
-        setPolicy({ ...policy, company_id: COMPANY_X_ID });
+        updatePolicy({ company_id: COMPANY_X_ID });
         handleCompanyBrokerAutoSet(companyX);
       }
     }
@@ -383,7 +387,7 @@ export function Step3PolicyDetails({
     
     setLoadingPrice(false);
     if (data) {
-      setPolicy({ ...policy, insurance_price: data.selling_price.toString() });
+      updatePolicy({ insurance_price: data.selling_price.toString() });
     }
   };
 
@@ -398,7 +402,7 @@ export function Step3PolicyDetails({
     
     setLoadingPrice(false);
     if (data) {
-      setPolicy({ ...policy, insurance_price: data.selling_price.toString() });
+      updatePolicy({ insurance_price: data.selling_price.toString() });
     }
   };
 
@@ -470,7 +474,7 @@ export function Step3PolicyDetails({
       setCompanies(data as Company[]);
       if (data.length === 1) {
         const company = data[0];
-        setPolicy({ ...policy, company_id: company.id });
+        updatePolicy({ company_id: company.id });
         // Auto-set broker if company has broker_id
         handleCompanyBrokerAutoSet(company);
       }
@@ -488,7 +492,7 @@ export function Step3PolicyDetails({
 
   // Handle company change
   const handleCompanyChange = (companyId: string) => {
-    setPolicy({ ...policy, company_id: companyId });
+    updatePolicy({ company_id: companyId });
     const company = companies.find(c => c.id === companyId);
     
     if (company?.broker_id) {
@@ -629,14 +633,10 @@ export function Step3PolicyDetails({
     };
   };
 
-  // Auto-update end date when start date changes
+  // Auto-update only the end date, merging with the latest state so the chosen start cannot be restored.
   useEffect(() => {
     if (policy.start_date) {
-      const startDate = new Date(policy.start_date);
-      const endDate = new Date(startDate);
-      endDate.setFullYear(endDate.getFullYear() + 1);
-      endDate.setDate(endDate.getDate() - 1);
-      setPolicy({ ...policy, end_date: endDate.toISOString().split('T')[0] });
+      updatePolicy({ end_date: calculatePolicyEndDate(policy.start_date) });
     }
   }, [policy.start_date]);
 
@@ -671,8 +671,7 @@ export function Step3PolicyDetails({
           <Select 
             value={policy.policy_type_parent} 
             onValueChange={(v) => {
-              setPolicy({
-                ...policy,
+              updatePolicy({
                 policy_type_parent: v,
                 policy_type_child: "",
                 company_id: "",
@@ -709,7 +708,7 @@ export function Step3PolicyDetails({
           <Label>النوع الفرعي *</Label>
           <Select 
             value={policy.policy_type_child} 
-            onValueChange={(v) => setPolicy({ ...policy, policy_type_child: v })}
+            onValueChange={(v) => updatePolicy({ policy_type_child: v })}
           >
             <SelectTrigger className={cn(errors.policy_type_child ? "border-destructive" : "")}>
               <SelectValue placeholder="اختر النوع الفرعي" />
@@ -730,7 +729,7 @@ export function Step3PolicyDetails({
           <Input
             type="number"
             value={policy.full_car_value || ''}
-            onChange={(e) => setPolicy({ ...policy, full_car_value: e.target.value })}
+            onChange={(e) => updatePolicy({ full_car_value: e.target.value })}
             placeholder={
               selectedCar?.car_value?.toString() || 
               existingCar?.car_value?.toString() || 
@@ -750,7 +749,7 @@ export function Step3PolicyDetails({
           <Label>خدمة الطريق *</Label>
           <Select 
             value={policy.road_service_id} 
-            onValueChange={(v) => setPolicy({ ...policy, road_service_id: v })}
+            onValueChange={(v) => updatePolicy({ road_service_id: v })}
           >
             <SelectTrigger className={cn(errors.road_service_id ? "border-destructive" : "")}>
               <SelectValue placeholder="اختر خدمة الطريق" />
@@ -773,7 +772,7 @@ export function Step3PolicyDetails({
           <Label>نوع الإعفاء *</Label>
           <Select 
             value={policy.accident_fee_service_id} 
-            onValueChange={(v) => setPolicy({ ...policy, accident_fee_service_id: v })}
+            onValueChange={(v) => updatePolicy({ accident_fee_service_id: v })}
           >
             <SelectTrigger className={cn(errors.accident_fee_service_id ? "border-destructive" : "")}>
               <SelectValue placeholder="اختر نوع الإعفاء" />
@@ -832,7 +831,7 @@ export function Step3PolicyDetails({
           <Input
             type="number"
             value={policy.insurance_price}
-            onChange={(e) => setPolicy({ ...policy, insurance_price: e.target.value })}
+            onChange={(e) => updatePolicy({ insurance_price: e.target.value })}
             placeholder="أدخل السعر"
             className={cn("text-lg", errors.insurance_price ? "border-destructive" : "")}
           />
@@ -852,7 +851,7 @@ export function Step3PolicyDetails({
               <Input
                 type="number"
                 value={policy.company_cost}
-                onChange={(e) => setPolicy({ ...policy, company_cost: e.target.value })}
+                onChange={(e) => updatePolicy({ company_cost: e.target.value })}
                 placeholder="أدخل المبلغ"
                 className={cn("text-lg", errors.company_cost ? "border-destructive" : "")}
               />
@@ -881,7 +880,7 @@ export function Step3PolicyDetails({
           <Input
             type="number"
             value={policy.office_commission}
-            onChange={(e) => setPolicy({ ...policy, office_commission: e.target.value })}
+            onChange={(e) => updatePolicy({ office_commission: e.target.value })}
             placeholder="0"
             className="text-amber-600 font-medium"
           />
@@ -896,7 +895,7 @@ export function Step3PolicyDetails({
         <Label>تاريخ الإصدار</Label>
         <ArabicDatePicker
           value={policy.issue_date}
-          onChange={(date) => setPolicy({ ...policy, issue_date: date })}
+          onChange={(date) => updatePolicy({ issue_date: date })}
           placeholder="تاريخ الإصدار (افتراضي = تاريخ البداية)"
         />
         <p className="text-xs text-muted-foreground mt-1">
@@ -910,7 +909,7 @@ export function Step3PolicyDetails({
           <Label>تاريخ البداية *</Label>
           <ArabicDatePicker
             value={policy.start_date}
-            onChange={(date) => setPolicy({ ...policy, start_date: date })}
+            onChange={(date) => updatePolicy({ start_date: date })}
             placeholder="اختر تاريخ البداية"
             className={errors.start_date ? "border-destructive" : ""}
           />
@@ -920,7 +919,7 @@ export function Step3PolicyDetails({
           <Label>تاريخ النهاية *</Label>
           <ArabicDatePicker
             value={policy.end_date}
-            onChange={(date) => setPolicy({ ...policy, end_date: date })}
+            onChange={(date) => updatePolicy({ end_date: date })}
             placeholder="اختر تاريخ النهاية"
             className={errors.end_date ? "border-destructive" : ""}
           />
@@ -1096,7 +1095,7 @@ export function Step3PolicyDetails({
                 <Input
                   type="number"
                   value={policy.broker_buy_price}
-                  onChange={(e) => setPolicy({ ...policy, broker_buy_price: e.target.value })}
+                  onChange={(e) => updatePolicy({ broker_buy_price: e.target.value })}
                   placeholder="0"
                   className={cn("text-lg", errors.broker_buy_price ? "border-destructive" : "")}
                 />
@@ -1109,7 +1108,7 @@ export function Step3PolicyDetails({
                 <Input
                   type="number"
                   value={policy.insurance_price}
-                  onChange={(e) => setPolicy({ ...policy, insurance_price: e.target.value })}
+                  onChange={(e) => updatePolicy({ insurance_price: e.target.value })}
                   placeholder="0"
                   className={cn("text-lg", errors.insurance_price ? "border-destructive" : "")}
                 />
@@ -1159,7 +1158,7 @@ export function Step3PolicyDetails({
         <Label>ملاحظات</Label>
         <Textarea
           value={policy.notes}
-          onChange={(e) => setPolicy({ ...policy, notes: e.target.value })}
+          onChange={(e) => updatePolicy({ notes: e.target.value })}
           placeholder="ملاحظات إضافية..."
           rows={3}
         />

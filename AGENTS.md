@@ -12,7 +12,8 @@
 - Share primary-phone validation across client forms and policy wizard, backed by database insert/phone-change and policy insert/client-change triggers; this covers all creation paths without blocking unrelated edits to legacy records.
 
 # Policy date editing
-- Use local calendar arithmetic from `src/lib/policyDates` for package periods, and write only changed dates on date-only edits; this avoids timezone shifts and preserves stored prices, costs, profits, commissions, and accounting dates.
+- Use local calendar arithmetic from `src/lib/policyDates` for package and renewal periods, and write only changed dates on date-only edits; this avoids timezone shifts and preserves stored prices, costs, profits, commissions, and accounting dates.
+- Wizard field updates must merge into the latest policy state; async company/price responses and automatic end-date updates must not restore a stale start date.
 
 # Package collection
 - Use shared collection helpers to exclude compulsory premiums and automatic placeholders from new agency collection; choose the same non-compulsory Visa component during temporary creation and final save so each main/addon policy is saved exactly once.

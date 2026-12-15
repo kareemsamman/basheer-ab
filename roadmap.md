@@ -1,3 +1,7 @@
+# Renewal start date
+- [x] Preserve user-entered policy dates when asynchronous company and price updates finish; six date tests pass and authenticated renewal navigation retains 14/12/2026–13/12/2027 without saving a test policy.
+- [x] Correct car 90468501 renewal to 14/12/2026–13/12/2027; authenticated page displays the corrected period and financial values are unchanged.
+
 # Client files
 - [x] Active workers can delete visible customer attachments regardless of uploader. Three tests passed; actual worker UI deleted an admin-owned test attachment and reload confirmed removal. Unrelated media and out-of-branch requests were rejected with stored rows unchanged. Temporary records cleaned up.
 - [x] Added visible per-file deletion with confirmation using existing server authorization. Authenticated test confirmed cancellation preserves the file and confirmed deletion persists after reload; temporary client/file cleaned up. No customer files deleted.

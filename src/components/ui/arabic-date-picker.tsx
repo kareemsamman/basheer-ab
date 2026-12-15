@@ -285,6 +285,12 @@ export function ArabicDatePicker({
     const formatted = autoFormatDateInput(rawValue, prevInputRef.current);
     prevInputRef.current = formatted;
     setInputValue(formatted);
+
+    // Commit a complete valid date immediately so a fast Next/Save click cannot keep the old value.
+    const parsed = parseDateInput(formatted);
+    if (parsed && (!minDate || parsed >= minDate) && (!maxDate || parsed <= maxDate)) {
+      onChange?.(formatToISO(parsed));
+    }
     
     if (inputError) setInputError(false);
   };
