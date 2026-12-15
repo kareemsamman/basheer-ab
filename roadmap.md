@@ -1,3 +1,7 @@
+# Production export issue date
+- [x] Include stored issue_date in both detailed production CSV exports (company details and filtered company/broker report), formatted DD/MM/YYYY without replacing start/end dates. Authenticated downloads include the three date columns and two actual policy rows each; no stored records changed.
+- [x] Read both report tables, policy query/mapping paths and summary export: tables and queries already contain issue_date; aggregate company summary has no per-policy dates. No separate background CSV export exists in these flows.
+
 # Renewal start date
 - [x] Preserve user-entered policy dates when asynchronous company and price updates finish; six date tests pass and authenticated renewal navigation retains 14/12/2026–13/12/2027 without saving a test policy.
 - [x] Correct car 90468501 renewal to 14/12/2026–13/12/2027; authenticated page displays the corrected period and financial values are unchanged.

@@ -26,3 +26,6 @@
 
 # Generated RPC types
 - Extend database types locally for migrated RPCs missing from generated definitions; never edit managed generated files or erase argument types.
+
+# Production exports
+- Detailed production CSV exports include the stored policy issue_date separately from start_date, end_date and created_at, formatted DD/MM/YYYY; issuance and coverage dates are not interchangeable.

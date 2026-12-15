@@ -591,7 +591,7 @@ export default function CompanySettlementDetail() {
   const exportToCSV = () => {
     const headers = [
       'رقم الوثيقة', 'اسم العميل', 'رقم السيارة', 'الشركة المصنعة', 'تصنيف السيارة',
-      'نوع التأمين', 'قيمة السيارة', 'تاريخ البداية', 'تاريخ النهاية',
+      'نوع التأمين', 'قيمة السيارة', 'تاريخ الإصدار', 'تاريخ البداية', 'تاريخ النهاية',
       'سعر التأمين', 'المستحق للشركة', 'الربح', 'أنشئ بواسطة', 'تاريخ الإنشاء',
     ];
     
@@ -603,6 +603,7 @@ export default function CompanySettlementDetail() {
       getCarTypeLabel(policy.car?.car_type || null),
       getInsuranceTypeLabelLocal(policy),
       isFullPolicy(policy) ? (policy.car?.car_value || 0) : '',
+      policy.issue_date ? formatDate(policy.issue_date) : '',
       formatDate(policy.start_date),
       formatDate(policy.end_date),
       policy.insurance_price,

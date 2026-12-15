@@ -515,12 +515,13 @@ export default function CompanySettlement() {
   const exportToCSV = () => {
     if (isDetailMode) {
       // Detailed export
-      const headers = ['العميل', 'رقم السيارة', 'نوع التأمين', 'الشركة', 'تاريخ البداية', 'تاريخ النهاية', 'المحصل', 'المستحق للشركة', 'الربح'];
+      const headers = ['العميل', 'رقم السيارة', 'نوع التأمين', 'الشركة', 'تاريخ الإصدار', 'تاريخ البداية', 'تاريخ النهاية', 'المحصل', 'المستحق للشركة', 'الربح'];
       const rows = brokerPolicies.map(p => [
         p.client_name || '',
         p.car_number || '',
         getInsuranceTypeLabelBroker(p),
         p.company_name_ar || p.company_name || '',
+        p.issue_date ? formatDate(p.issue_date) : '',
         p.start_date,
         p.end_date,
         p.insurance_price,
