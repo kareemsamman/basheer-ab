@@ -194,6 +194,20 @@ export function PolicyWizard({
   const [activeTranzilaPaymentId, setActiveTranzilaPaymentId] = useState<string | null>(null);
   const [tempPolicyId, setTempPolicyId] = useState<string | null>(null);
   
+  // A paid Visa sits on a temporary policy priced at the whole package. Until the final save
+  // splits it, the add-ons exist only in this dialog - closing it would lose them.
+  const visaPaidUnsaved = !!tempPolicyId && payments.some(p => p.payment_type === 'visa' && p.tranzila_paid);
+
+  useEffect(() => {
+    if (!visaPaidUnsaved) return;
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [visaPaidUnsaved]);
+
   // Collapse state for minimizing dialog - controlled or internal
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const isCollapsed = controlledCollapsed ?? internalCollapsed;
@@ -1601,12 +1615,18 @@ export function PolicyWizard({
   // Handle dialog close
   const handleClose = () => {
     if (saving) return;
+    if (visaPaidUnsaved) {
+      goToStep(steps.length);
+      toast({
+        title: "الوثيقة لسا ما انحفظت",
+        description: "دفعة الفيزا انقبلت - اضغط \"حفظ الوثيقة\" قبل الإغلاق حتى تنحفظ كل الوثائق والأسعار",
+        variant: "destructive",
+      });
+      return;
+    }
     // Clean up temp policy if user closes wizard without completing Visa payment
     if (tempPolicyId) {
-      const hasCompletedVisa = payments.some(p => p.payment_type === 'visa' && p.tranzila_paid);
-      if (!hasCompletedVisa) {
-        handleDeleteTempPolicy(tempPolicyId);
-      }
+      handleDeleteTempPolicy(tempPolicyId);
     }
     onOpenChange(false);
   };
@@ -1633,15 +1653,18 @@ export function PolicyWizard({
                   </span>
                 )}
               </DialogTitle>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setIsCollapsed(true)}
-                className="h-8 w-8 p-0 rounded-full"
-                title="إخفاء"
-              >
-                <ChevronDown className="h-5 w-5" />
-              </Button>
+              {/* Hidden while a paid Visa waits for the save: moving to another page drops a minimized wizard */}
+              {!visaPaidUnsaved && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setIsCollapsed(true)}
+                  className="h-8 w-8 p-0 rounded-full"
+                  title="إخفاء"
+                >
+                  <ChevronDown className="h-5 w-5" />
+                </Button>
+              )}
             </div>
           </DialogHeader>
 
@@ -1783,6 +1806,11 @@ export function PolicyWizard({
 
           {/* Footer with navigation */}
           <div className="flex-shrink-0 pt-4 border-t">
+            {visaPaidUnsaved && (
+              <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+                دفعة الفيزا انقبلت، بس الوثيقة لسا ما انحفظت. اضغط "حفظ الوثيقة" لإنهاء العملية.
+              </p>
+            )}
             <div className="flex items-center justify-between">
               <div className="flex gap-2">
                 {canGoPrev && (
