@@ -36,6 +36,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { ArrowRight, Building2, Download, TrendingUp, Wallet, FileText, Calculator, Printer, Eye, Pencil, RotateCcw, Loader2, CreditCard, Plus, Search, ArrowUpDown, Check, X, Receipt, RefreshCw, Trash2, Copy } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { transferDb } from '@/lib/transferDb';
+import { isEmptiedByTransfer } from '@/lib/transferAdjustment';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
@@ -66,6 +68,7 @@ interface PolicyDetail {
   created_at: string;
   cancelled: boolean | null;
   transferred: boolean | null;
+  transfer_keeps_balance: boolean;
   transferred_to_car_number: string | null;
   client: {
     id: string;
@@ -245,7 +248,7 @@ export default function CompanySettlementDetail() {
     const settlementPolicies = filteredPolicies.filter(p => p.policy_type_parent !== 'ELZAMI');
     const policySums = settlementPolicies.reduce(
       (acc, policy) => {
-        const isTransferred = policy.transferred === true;
+        const isTransferred = isEmptiedByTransfer(policy);
         return {
           totalPolicies: acc.totalPolicies + 1,
           totalInsurancePrice: acc.totalInsurancePrice + (Number(policy.insurance_price) || 0),
@@ -327,7 +330,7 @@ export default function CompanySettlementDetail() {
       if (companyError) throw companyError;
       setCompany(companyData);
 
-      let query = supabase
+      let query = transferDb
         .from('policies')
         .select(`
           id,
@@ -343,6 +346,7 @@ export default function CompanySettlementDetail() {
           created_at,
           cancelled,
           transferred,
+          transfer_keeps_balance,
           transferred_to_car_number,
           created_by_admin_id,
           clients (
@@ -393,6 +397,7 @@ export default function CompanySettlementDetail() {
         created_at: p.created_at,
         cancelled: p.cancelled,
         transferred: p.transferred,
+        transfer_keeps_balance: p.transfer_keeps_balance,
         transferred_to_car_number: p.transferred_to_car_number,
         client: p.clients ? { id: p.clients.id, full_name: p.clients.full_name } : null,
         car: p.cars ? {
@@ -1236,7 +1241,7 @@ export default function CompanySettlementDetail() {
                           </TableCell>
                           
                           {/* Company Payment */}
-                          <TableCell className={cn("font-mono", !isEditing && (policy.transferred ? "text-muted-foreground" : "text-destructive"))}>
+                          <TableCell className={cn("font-mono", !isEditing && (isEmptiedByTransfer(policy) ? "text-muted-foreground" : "text-destructive"))}>
                             {isEditing ? (
                               <Input
                                 type="number"
@@ -1244,7 +1249,7 @@ export default function CompanySettlementDetail() {
                                 onChange={(e) => setEditValues(v => ({ ...v, payed_for_company: Number(e.target.value) }))}
                                 className="w-24 h-8 text-sm"
                               />
-                            ) : policy.transferred ? (
+                            ) : isEmptiedByTransfer(policy) ? (
                               <span className="line-through">₪0</span>
                             ) : (
                               `₪${Number(policy.payed_for_company || 0).toLocaleString('en-US')}`
@@ -1252,7 +1257,7 @@ export default function CompanySettlementDetail() {
                           </TableCell>
                           
                           {/* Profit */}
-                          <TableCell className={cn("font-mono", !isEditing && (policy.transferred ? "text-muted-foreground" : "text-success"))}>
+                          <TableCell className={cn("font-mono", !isEditing && (isEmptiedByTransfer(policy) ? "text-muted-foreground" : "text-success"))}>
                             {isEditing ? (
                               <Input
                                 type="number"
@@ -1260,7 +1265,7 @@ export default function CompanySettlementDetail() {
                                 onChange={(e) => setEditValues(v => ({ ...v, profit: Number(e.target.value) }))}
                                 className="w-24 h-8 text-sm"
                               />
-                            ) : policy.transferred ? (
+                            ) : isEmptiedByTransfer(policy) ? (
                               <span className="line-through">₪0</span>
                             ) : (
                               `₪${Number(policy.profit || 0).toLocaleString('en-US')}`

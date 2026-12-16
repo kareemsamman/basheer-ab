@@ -20,9 +20,18 @@ interface PolicyData {
   insurance_price: number;
   cancelled: boolean | null;
   transferred: boolean | null;
+  office_commission?: number | null;
+  transfer_keeps_balance?: boolean;
+  transfer_fee_only?: boolean;
   company: { name: string; name_ar: string | null } | { name: string; name_ar: string | null }[] | null;
   car: { id: string; car_number: string } | { id: string; car_number: string }[] | null;
 }
+
+// What a policy adds to the totals: the price of an old transfer's original already moved
+// to its new policy, and a policy opened by a transfer also owes the transfer fee.
+const isEmptiedByTransfer = (p: PolicyData) => p.transferred === true && !p.transfer_keeps_balance;
+const transferFee = (p: PolicyData) => p.transfer_fee_only ? (p.office_commission || 0) : 0;
+const chargedPrice = (p: PolicyData) => isEmptiedByTransfer(p) ? 0 : (p.insurance_price || 0) + transferFee(p);
 
 interface CarData {
   id: string;
@@ -127,7 +136,7 @@ serve(async (req) => {
       .from("policies")
       .select(`
         id, policy_number, policy_type_parent, policy_type_child, start_date, end_date, 
-        insurance_price, cancelled, transferred,
+        insurance_price, office_commission, transfer_fee_only, transfer_keeps_balance, cancelled, transferred,
         company:insurance_companies(name, name_ar),
         car:cars(id, car_number)
       `)
@@ -176,7 +185,7 @@ serve(async (req) => {
 
     // Calculate payment summary
     let totalPaid = 0;
-    let totalInsurance = (policies || []).filter((p: any) => !p.cancelled).reduce((sum: number, p: any) => sum + (p.insurance_price || 0), 0);
+    let totalInsurance = (policies || []).filter((p: any) => !p.cancelled).reduce((sum: number, p: any) => sum + chargedPrice(p), 0);
 
     if (policyIds.length > 0) {
       const { data: payments } = await supabase
@@ -447,7 +456,8 @@ function generateReportHtml(
           <span class="dates">${formatDateShort(policy.start_date)} - ${formatDateShort(policy.end_date)}</span>
         </div>
         <div class="policy-footer">
-          <span class="price">₪${policy.insurance_price.toLocaleString()}</span>
+          <span class="price"${isEmptiedByTransfer(policy) ? ' style="text-decoration: line-through; opacity: 0.6;"' : ''}>₪${policy.insurance_price.toLocaleString()}</span>
+          ${transferFee(policy) > 0 ? `<span style="color: #d97706; font-size: 12px;">+ ₪${transferFee(policy).toLocaleString()} عمولة نقل</span>` : ''}
         </div>
         ${childrenHtml}
         ${filesHtml}
@@ -458,7 +468,7 @@ function generateReportHtml(
   const carsHtml = policiesByCar.map(({ car, policies: carPolicies }) => {
     const nonCancelledPolicies = carPolicies.filter(p => !p.cancelled);
     const allCancelled = nonCancelledPolicies.length === 0 && carPolicies.length > 0;
-    const totalPrice = nonCancelledPolicies.reduce((s, p) => s + p.insurance_price, 0);
+    const totalPrice = nonCancelledPolicies.reduce((s, p) => s + chargedPrice(p), 0);
     const activeCount = nonCancelledPolicies.filter(p => !p.transferred && new Date(p.end_date) >= new Date()).length;
 
     // If all policies for this car are cancelled, show abbreviated section

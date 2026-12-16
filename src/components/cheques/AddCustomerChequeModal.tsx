@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/popover';
 import { Loader2, Plus, Trash2, Scan, User, Check, ChevronsUpDown, AlertCircle, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { HOLDS_BALANCE_FILTER, transferDb } from '@/lib/transferDb';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { ChequeScannerDialog } from '@/components/payments/ChequeScannerDialog';
@@ -207,12 +208,12 @@ export function AddCustomerChequeModal({
       const branchId = profile?.branch_id || null;
 
       // 1. Fetch active non-broker policies for this client
-      const { data: policiesData, error: policiesError } = await supabase
+      const { data: policiesData, error: policiesError } = await transferDb
         .from('policies')
-        .select('id, policy_type_parent, insurance_price, office_commission, branch_id, group_id')
+        .select('id, policy_type_parent, insurance_price, office_commission, branch_id, group_id, transfer_fee_only')
         .eq('client_id', selectedClient.id)
         .eq('cancelled', false)
-        .eq('transferred', false)
+        .or(HOLDS_BALANCE_FILTER)
         .is('deleted_at', null)
         .is('broker_id', null);
 
@@ -272,7 +273,7 @@ export function AddCustomerChequeModal({
           remainingPool = Math.max(0, remainingPool - coverAmount);
           const internalRemaining = price - coverAmount;
 
-          if (comp.policy_type_parent !== 'ELZAMI' && internalRemaining > 0) {
+          if ((comp.policy_type_parent !== 'ELZAMI' || comp.transfer_fee_only) && internalRemaining > 0) {
             payablePolicies.push({
               policyId: comp.id,
               remaining: internalRemaining,

@@ -1,4 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
+import { transferDb } from '@/lib/transferDb';
+import { isEmptiedByTransfer } from '@/lib/transferAdjustment';
 import type { Enums } from '@/integrations/supabase/types';
 
 interface CalculateProfitParams {
@@ -305,7 +307,7 @@ export async function calculatePolicyProfit(params: CalculateProfitParams): Prom
 export async function recalculatePolicyProfit(policyId: string): Promise<ProfitResult | null> {
   try {
     // Fetch policy with car data
-    const { data: policy, error } = await supabase
+    const { data: policy, error } = await transferDb
       .from('policies')
       .select(`
         *,
@@ -322,6 +324,12 @@ export async function recalculatePolicyProfit(policyId: string): Promise<ProfitR
       .single();
 
     if (error || !policy) throw error;
+
+    // Pricing rules don't apply to a transfer file (fee and difference only), nor to an
+    // original whose cost and profit already moved to its new policy
+    if (policy.transfer_fee_only || isEmptiedByTransfer(policy)) {
+      return { companyPayment: policy.payed_for_company ?? 0, profit: policy.profit ?? 0 };
+    }
 
     const ageBand: Enums<'age_band'> = policy.clients.less_than_24 ? 'UNDER_24' : 'UP_24';
 

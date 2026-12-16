@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Loader2, CreditCard, Banknote, Wallet, AlertCircle, CheckCircle, DollarSign, Plus, Trash2, Split, Upload, X, ImageIcon, HelpCircle, Car, Package, FileText, Info, Scan, Smartphone } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { HOLDS_BALANCE_FILTER, transferDb } from '@/lib/transferDb';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { TranzilaPaymentModal } from '@/components/payments/TranzilaPaymentModal';
@@ -285,13 +286,13 @@ export function DebtPaymentModal({
       const excludedGroupIds = new Set((brokerGroups || []).map(g => g.group_id).filter(Boolean));
 
       // Fetch ALL policies for this client (including ELZAMI)
-      // Exclude: cancelled, deleted, transferred, and broker deals
-      const { data: policiesData, error: policiesError } = await supabase
+      // Exclude: cancelled, deleted, emptied by an old transfer, and broker deals
+      const { data: policiesData, error: policiesError } = await transferDb
         .from('policies')
         .select('id, policy_type_parent, policy_type_child, insurance_price, office_commission, branch_id, group_id, broker_id, car:cars(car_number)')
         .eq('client_id', clientId)
         .eq('cancelled', false)
-        .eq('transferred', false)
+        .or(HOLDS_BALANCE_FILTER)
         .is('deleted_at', null)
         .is('broker_id', null);
 

@@ -16,6 +16,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { transferDb } from "@/lib/transferDb";
+import { isEmptiedByTransfer, transferFileProfit } from "@/lib/transferAdjustment";
 import { Loader2, Save, X, Shield, Car, Truck, FileCheck, Scale, Package, Calculator, User, Plus, Check, Phone, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { calculatePolicyProfit } from "@/lib/pricingCalculator";
@@ -53,6 +55,10 @@ interface PolicyData {
   issue_date: string | null;
   insurance_price: number;
   payed_for_company: number | null;
+  profit?: number | null;
+  transferred?: boolean | null;
+  transfer_keeps_balance?: boolean;
+  transfer_fee_only?: boolean;
   is_under_24?: boolean | null;
   group_id: string | null;
   insurance_companies?: {
@@ -165,7 +171,7 @@ export function PackagePolicyEditModal({
     
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await transferDb
         .from("policies")
         .select(`
           id,
@@ -176,6 +182,10 @@ export function PackagePolicyEditModal({
           issue_date,
           insurance_price,
           payed_for_company,
+          profit,
+          transferred,
+          transfer_keeps_balance,
+          transfer_fee_only,
           is_under_24,
           group_id,
           client_id,
@@ -618,6 +628,20 @@ export function PackagePolicyEditModal({
           });
           companyPayment = result.companyPayment;
           profit = result.profit;
+        }
+
+        // Pricing rules don't apply to a transfer file (fee and difference only), nor to an
+        // old transferred original whose cost and profit moved to its new policy
+        if (policy.transfer_fee_only) {
+          companyPayment = policy.policy_type_parent === "CIVIL_LIABILITY"
+            ? parseFloat(state.companyCost) : policy.payed_for_company || 0;
+          profit = transferFileProfit(
+            { ...policy, profit: policy.profit ?? 0 },
+            { insurancePrice: price, companyPayment },
+          );
+        } else if (isEmptiedByTransfer(policy)) {
+          companyPayment = policy.payed_for_company || 0;
+          profit = policy.profit || 0;
         }
 
         // Build update payload with correct company field

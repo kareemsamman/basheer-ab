@@ -37,6 +37,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { chargedPrice, isEmptiedByTransfer } from '@/lib/transferAdjustment';
 import { getInsuranceTypeLabel } from '@/lib/insuranceTypes';
 
 interface PolicyFile {
@@ -90,6 +91,9 @@ interface ClientReportModalProps {
     profit: number | null;
     cancelled: boolean | null;
     transferred: boolean | null;
+    office_commission?: number | null;
+    transfer_keeps_balance?: boolean;
+    transfer_fee_only?: boolean;
     group_id: string | null;
     company: { name: string; name_ar: string | null } | null;
     car: { id: string; car_number: string } | null;
@@ -496,7 +500,7 @@ export function ClientReportModal({
     }
   };
 
-  const totalInsurance = policies.reduce((sum, p) => sum + p.insurance_price, 0);
+  const totalInsurance = policies.reduce((sum, p) => sum + chargedPrice(p), 0);
   const activePolicies = policies.filter(p => {
     const endDate = new Date(p.end_date);
     return !p.cancelled && !p.transferred && endDate >= new Date();
@@ -660,7 +664,7 @@ export function ClientReportModal({
 
             {policiesByCar.map(({ car, policies: carPolicies }) => {
               const isExpanded = expandedCars.has(car.id);
-              const carTotalPrice = carPolicies.reduce((s, p) => s + p.insurance_price, 0);
+              const carTotalPrice = carPolicies.reduce((s, p) => s + chargedPrice(p), 0);
               const activeCount = carPolicies.filter(p => !p.cancelled && !p.transferred && new Date(p.end_date) >= new Date()).length;
               
               return (
@@ -721,7 +725,12 @@ export function ClientReportModal({
                                   </button>
                                 )}
                               </div>
-                              <p className="font-bold text-primary ltr-nums shrink-0">₪{policy.insurance_price.toLocaleString()}</p>
+                              <div className="shrink-0 text-left">
+                                <p className={cn("font-bold text-primary ltr-nums", isEmptiedByTransfer(policy) && "line-through opacity-60")}>₪{policy.insurance_price.toLocaleString()}</p>
+                                {policy.transfer_fee_only && (policy.office_commission || 0) > 0 && (
+                                  <p className="text-[11px] text-amber-600">+ <span className="ltr-nums">₪{policy.office_commission.toLocaleString()}</span> عمولة نقل</p>
+                                )}
+                              </div>
                             </div>
                             <div className="flex items-center gap-4 text-xs text-muted-foreground">
                               <span>{policy.company?.name_ar || policy.company?.name || '-'}</span>
@@ -777,7 +786,12 @@ export function ClientReportModal({
                               </button>
                             )}
                           </div>
-                          <p className="font-bold text-primary ltr-nums shrink-0">₪{policy.insurance_price.toLocaleString()}</p>
+                          <div className="shrink-0 text-left">
+                            <p className={cn("font-bold text-primary ltr-nums", isEmptiedByTransfer(policy) && "line-through opacity-60")}>₪{policy.insurance_price.toLocaleString()}</p>
+                            {policy.transfer_fee_only && (policy.office_commission || 0) > 0 && (
+                              <p className="text-[11px] text-amber-600">+ <span className="ltr-nums">₪{policy.office_commission.toLocaleString()}</span> عمولة نقل</p>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-4 text-xs text-muted-foreground">
                           <span>{policy.company?.name_ar || policy.company?.name || '-'}</span>

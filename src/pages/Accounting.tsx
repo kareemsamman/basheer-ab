@@ -17,6 +17,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { supabase } from "@/integrations/supabase/client";
+import { transferDb } from "@/lib/transferDb";
+import { isEmptiedByTransfer, transferFileProfit } from "@/lib/transferAdjustment";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Helmet } from "react-helmet-async";
@@ -372,8 +374,8 @@ export default function Accounting() {
     try {
       if (entityType === "company") {
         // ISSUANCES (includes transferred so policy totals match /reports/company-settlement)
-        let q = supabase.from("policies")
-          .select("id, insurance_price, payed_for_company, profit, transferred, policy_type_parent, policy_type_child, issue_date, start_date, end_date, created_at, group_id, company_id, clients(full_name), cars(car_number, car_value), insurance_companies(name_ar, name)")
+        let q = transferDb.from("policies")
+          .select("id, insurance_price, payed_for_company, profit, transferred, transfer_keeps_balance, policy_type_parent, policy_type_child, issue_date, start_date, end_date, created_at, group_id, company_id, clients(full_name), cars(car_number, car_value), insurance_companies(name_ar, name)")
           .gte("issue_date", fromDate).lte("issue_date", toDate)
           .is("deleted_at", null).eq("cancelled", false)
           .neq("policy_type_parent", "ELZAMI");
@@ -398,7 +400,7 @@ export default function Accounting() {
 
         const gMap = new Map<string, Row>();
         for (const p of iss || []) {
-          const isTransferred = Boolean((p as any).transferred);
+          const isTransferred = isEmptiedByTransfer(p);
           const lbl = policyTypeDisplay(p.policy_type_parent, p.policy_type_child);
           const co = (p as any).insurance_companies?.name_ar || (p as any).insurance_companies?.name || "";
           // Transferred policies: include in policy-level totals (match CompanySettlement)
@@ -531,8 +533,8 @@ export default function Accounting() {
 
       } else if (entityType === "broker") {
         // BROKER ISSUANCES (includes transferred so policy totals match /reports/company-settlement)
-        let bq = supabase.from("policies")
-          .select("id, insurance_price, payed_for_company, profit, transferred, policy_type_parent, policy_type_child, issue_date, start_date, end_date, created_at, group_id, broker_id, clients(full_name), cars(car_number, car_value), insurance_companies(name_ar, name), brokers(name)")
+        let bq = transferDb.from("policies")
+          .select("id, insurance_price, payed_for_company, profit, transferred, transfer_keeps_balance, policy_type_parent, policy_type_child, issue_date, start_date, end_date, created_at, group_id, broker_id, clients(full_name), cars(car_number, car_value), insurance_companies(name_ar, name), brokers(name)")
           .gte("issue_date", fromDate).lte("issue_date", toDate)
           .is("deleted_at", null).eq("cancelled", false)
           .neq("policy_type_parent", "ELZAMI").not("broker_id", "is", null);
@@ -556,7 +558,7 @@ export default function Accounting() {
 
         const bMap = new Map<string, Row>();
         for (const p of bPols || []) {
-          const isTransferred = Boolean((p as any).transferred);
+          const isTransferred = isEmptiedByTransfer(p);
           const lbl = policyTypeDisplay(p.policy_type_parent, p.policy_type_child);
           const co = (p as any).insurance_companies?.name_ar || (p as any).insurance_companies?.name || "";
           const brokerName = (p as any).brokers?.name || "";
@@ -905,14 +907,16 @@ export default function Accounting() {
         if (error) throw error;
       } else if (field === "insurance_price" || field === "payed_for_company") {
         // Update each policy and recompute profit = insurance_price - payed_for_company
-        const { data: pols } = await supabase
+        const { data: pols } = await transferDb
           .from("policies")
-          .select("id, insurance_price, payed_for_company, transferred")
+          .select("id, insurance_price, payed_for_company, profit, transferred, transfer_keeps_balance, transfer_fee_only")
           .in("id", policyIds);
         for (const p of (pols || []) as any[]) {
           const newPrice = field === "insurance_price" ? Number(value) || 0 : Number(p.insurance_price) || 0;
           const newPfc = field === "payed_for_company" ? Number(value) || 0 : Number(p.payed_for_company) || 0;
-          const profit = p.transferred ? 0 : Math.max(0, newPrice - newPfc);
+          const profit = isEmptiedByTransfer(p) ? 0
+            : p.transfer_fee_only ? transferFileProfit(p, { insurancePrice: newPrice, companyPayment: newPfc })
+            : Math.max(0, newPrice - newPfc);
           const patch: any = { profit };
           patch[field] = Number(value) || 0;
           const { error } = await supabase.from("policies").update(patch).eq("id", p.id);

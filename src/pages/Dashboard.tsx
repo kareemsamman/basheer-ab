@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/table";
 import { Users, Car, TrendingUp, CreditCard, Building2, FileText, Calendar } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { transferDb } from "@/lib/transferDb";
+import { isEmptiedByTransfer } from "@/lib/transferAdjustment";
 import { useProfitSummary } from "@/hooks/useProfitSummary";
 import { useAuth } from "@/hooks/useAuth";
 import { ExpiringPolicies } from "@/components/dashboard/ExpiringPolicies";
@@ -149,7 +151,7 @@ export default function Dashboard() {
   }, [fetchProduction]);
 
   // Company debts shown on the dashboard:
-  //   owed = SUM(payed_for_company) for non-transferred, non-cancelled,
+  //   owed = SUM(payed_for_company) for non-cancelled policies that still hold their money,
   //          non-ELZAMI policies (issue_date >= 2026-01-01) — ELZAMI excluded
   //   paid = company_settlements (non-refused) + سند صرف expenses
   //          (entity_type=company, voucher_type=payment, excluding [مبيعات] sales)
@@ -163,14 +165,14 @@ export default function Dashboard() {
       const FROM = '2026-01-01';
 
       // 1) Policies (paginated to bypass the 1000-row limit) — ELZAMI excluded
-      type Pol = { company_id: string | null; payed_for_company: number | null; transferred: boolean | null };
+      type Pol = { company_id: string | null; payed_for_company: number | null; transferred: boolean | null; transfer_keeps_balance: boolean };
       const polRows: Pol[] = [];
       let from = 0;
       const pageSize = 1000;
       while (true) {
-        const { data, error } = await supabase
+        const { data, error } = await transferDb
           .from('policies')
-          .select('company_id, payed_for_company, transferred')
+          .select('company_id, payed_for_company, transferred, transfer_keeps_balance')
           .is('deleted_at', null)
           .eq('cancelled', false)
           .neq('policy_type_parent', 'ELZAMI')
@@ -208,7 +210,7 @@ export default function Dashboard() {
 
       const owedMap = new Map<string, number>();
       for (const p of polRows) {
-        if (!p.company_id || p.transferred) continue;
+        if (!p.company_id || isEmptiedByTransfer(p)) continue;
         owedMap.set(p.company_id, (owedMap.get(p.company_id) || 0) + (Number(p.payed_for_company) || 0));
       }
       const paidMap = new Map<string, number>();

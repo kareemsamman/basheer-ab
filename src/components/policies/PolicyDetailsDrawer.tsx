@@ -10,6 +10,8 @@ import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { transferDb } from "@/lib/transferDb";
+import { isEmptiedByTransfer } from "@/lib/transferAdjustment";
 import {
   User,
   Car,
@@ -79,6 +81,9 @@ interface PolicyDetails {
   cancelled: boolean | null;
   transferred: boolean | null;
   transferred_car_number: string | null;
+  transferred_to_car_number?: string | null;
+  transfer_keeps_balance?: boolean;
+  transfer_fee_only?: boolean;
   is_under_24: boolean | null;
   notes: string | null;
   cancellation_note: string | null;
@@ -404,7 +409,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
       }
 
       // Fetch transfer history
-      const { data: transfersData } = await supabase
+      const { data: transfersData } = await transferDb
         .from("policy_transfers")
         .select(`
           id,
@@ -414,11 +419,15 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
           note,
           adjustment_type,
           adjustment_amount,
+          fee_company,
+          fee_profit,
+          difference_customer,
+          difference_company,
           created_at,
           from_car:cars!policy_transfers_from_car_id_fkey(car_number, model, year),
           to_car:cars!policy_transfers_to_car_id_fkey(car_number, model, year)
         `)
-        .eq("policy_id", policyId)
+        .or(`policy_id.eq.${policyId},new_policy_id.eq.${policyId}`)
         .order("created_at", { ascending: false });
 
       setTransferHistory(transfersData || []);
@@ -634,8 +643,11 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
     return diff;
   };
 
-  // Payment calculations - for transferred policies, show 0 paid/remaining (payments moved to new policy)
   const isTransferred = policy?.transferred === true;
+  // Old transfers moved the payments to the new policy, so the original shows 0 paid/remaining.
+  // Since the new-file model the original keeps its own payments and debt.
+  const isEmptied = !!policy && isEmptiedByTransfer(policy);
+  const isTransferFile = policy?.transfer_fee_only === true;
   
   // Calculate package totals first (needed for distributed payment calculation)
   const hasPackage = relatedPolicies.length > 0;
@@ -644,20 +656,22 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
     : 0;
   const packageTotalProfit = hasPackage 
     ? (policy?.profit || 0) + relatedPolicies.reduce((sum, rp) => sum + (rp.profit || 0), 0)
-    : 0;
+    : (policy?.profit || 0);
+  const transferFilePrice = (policy?.insurance_price || 0) + relatedPolicies.reduce((sum, rp) => sum + rp.insurance_price, 0);
+  const transferFileFee = (policy?.office_commission || 0) + relatedPolicies.reduce((sum, rp) => sum + (rp.office_commission || 0), 0);
   const collectionPolicies = policy ? [policy, ...relatedPolicies] : [];
   const packageCollectionPrice = collectionPrice(collectionPolicies);
 
   // For packages, show unified totals. For single policies, use direct payments
   const calculatePaymentTotals = () => {
-    if (!policy || isTransferred) return { paid: 0, remaining: 0, percentage: 100, status: 'paid' as const };
+    if (!policy || isEmptied) return { paid: 0, remaining: 0, percentage: 100, status: 'paid' as const };
     
     if (hasPackage) {
       // Package: show unified totals
       const paid = packageTotalPaid;
       const price = packageTotalPrice;
       const rem = Math.max(0, price - paid);
-      const pct = Math.min(100, Math.round((paid / price) * 100));
+      const pct = price > 0 ? Math.min(100, Math.round((paid / price) * 100)) : 100;
       const status = rem <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
       return { paid, remaining: rem, percentage: pct, status };
     }
@@ -666,7 +680,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
     const paid = payments.filter((p) => !p.refused && p.cheque_status !== 'returned').reduce((sum, p) => sum + p.amount, 0);
     const effectivePrice = policy.insurance_price + (policy.office_commission || 0);
     const rem = effectivePrice - paid;
-    const pct = Math.min(100, Math.round((paid / effectivePrice) * 100));
+    const pct = effectivePrice > 0 ? Math.min(100, Math.round((paid / effectivePrice) * 100)) : 100;
     const status = rem <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
     return { paid, remaining: rem, percentage: pct, status };
   };
@@ -678,7 +692,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
   const paymentStatus = paymentTotals.status;
 
   // Returned cheques calculation
-  const returnedCheques = isTransferred ? [] : payments.filter((p) => p.payment_type === 'cheque' && (p.refused || p.cheque_status === 'returned'));
+  const returnedCheques = isEmptied ? [] : payments.filter((p) => p.payment_type === 'cheque' && (p.refused || p.cheque_status === 'returned'));
   const returnedChequesTotal = returnedCheques.reduce((sum, p) => sum + p.amount, 0);
   const hasReturnedCheques = returnedCheques.length > 0;
 
@@ -974,13 +988,18 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                             <CircleDollarSign className="h-4 w-4 text-slate-600" />
                           </div>
                           <span className="text-xs font-medium text-slate-600">
-                            {hasPackage ? "سعر الباقة" : "سعر التأمين"}
+                            {isTransferFile ? "منقولة - السعر" : hasPackage ? "سعر الباقة" : "سعر التأمين"}
                           </span>
                         </div>
                         <p className="text-2xl font-bold text-slate-900 ltr-nums">
-                          {formatCurrency(hasPackage ? packageTotalPrice : (policy.insurance_price + (policy.office_commission || 0)))}
+                          {formatCurrency(isTransferFile ? transferFilePrice : hasPackage ? packageTotalPrice : (policy.insurance_price + (policy.office_commission || 0)))}
                         </p>
-                        {!hasPackage && (policy.office_commission || 0) > 0 && (
+                        {isTransferFile && transferFileFee > 0 && (
+                          <p className="text-[11px] font-medium text-amber-700 mt-1">
+                            + {formatCurrency(transferFileFee)} عمولة نقل
+                          </p>
+                        )}
+                        {!isTransferFile && !hasPackage && (policy.office_commission || 0) > 0 && (
                           <p className="text-[11px] text-muted-foreground mt-1">
                             {formatCurrency(policy.insurance_price)} تأمين + {formatCurrency(policy.office_commission)} عمولة مكتب
                           </p>
@@ -1064,7 +1083,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                     {!isElzami && isAdmin && (
                       <div className={cn(
                         "rounded-xl p-4 border-2",
-                        (policy.cancelled || isTransferred) 
+                        (policy.cancelled || isEmptied) 
                           ? "bg-slate-50 border-slate-200" 
                           : (policy.profit || 0) < 0
                             ? "bg-gradient-to-l from-red-50 to-red-100 border-red-300"
@@ -1074,7 +1093,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                           <div className="flex items-center gap-3">
                             <div className={cn(
                               "w-12 h-12 rounded-xl flex items-center justify-center",
-                              (policy.cancelled || isTransferred) 
+                              (policy.cancelled || isEmptied) 
                                 ? "bg-slate-200" 
                                 : (policy.profit || 0) < 0
                                   ? "bg-red-200"
@@ -1082,13 +1101,13 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                             )}>
                               <TrendingUp className={cn(
                                 "h-6 w-6",
-                                (policy.cancelled || isTransferred) ? "text-slate-500" : "text-white"
+                                (policy.cancelled || isEmptied) ? "text-slate-500" : "text-white"
                               )} />
                             </div>
                             <div>
                               <span className={cn(
                                 "text-sm font-medium",
-                                (policy.cancelled || isTransferred) 
+                                (policy.cancelled || isEmptied) 
                                   ? "text-slate-500" 
                                   : (packageTotalProfit) < 0
                                     ? "text-red-600"
@@ -1100,20 +1119,20 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                                     ? 'إجمالي ربح الباقة' 
                                     : 'الربح من الوثيقة'}
                               </span>
-                              {(policy.cancelled || isTransferred) && (
+                              {(policy.cancelled || isEmptied) && (
                                 <p className="text-xs text-slate-400">ملغاة/محوّلة</p>
                               )}
                             </div>
                           </div>
                           <p className={cn(
                             "text-3xl font-bold ltr-nums",
-                            (policy.cancelled || isTransferred) 
+                            (policy.cancelled || isEmptied) 
                               ? "text-slate-400 line-through" 
                               : (packageTotalProfit) < 0
                                 ? "text-red-600"
                                 : "text-teal-700"
                           )}>
-                            {(policy.cancelled || isTransferred) ? formatCurrency(0) : formatCurrency(packageTotalProfit)}
+                            {(policy.cancelled || isEmptied) ? formatCurrency(0) : formatCurrency(packageTotalProfit)}
                           </p>
                         </div>
                       </div>
@@ -1191,11 +1210,11 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                           </div>
                           <div className="flex-1">
                             <p className="font-semibold text-amber-800">وثيقة محوّلة</p>
-                            <p className="text-xs text-amber-600">الدفعات والملفات تم نقلها للوثيقة الجديدة</p>
+                            <p className="text-xs text-amber-600">{isEmptied ? 'الدفعات والملفات تم نقلها للوثيقة الجديدة' : 'السعر والدفعات والدين باقيين على هذه الوثيقة'}</p>
                           </div>
-                          {policy.transferred_car_number && (
+                          {(policy.transferred_to_car_number || policy.transferred_car_number) && (
                             <Badge className="bg-amber-100 text-amber-700 border-amber-300">
-                              إلى: {policy.transferred_car_number}
+                              إلى: {policy.transferred_to_car_number || policy.transferred_car_number}
                             </Badge>
                           )}
                         </div>
@@ -1485,10 +1504,22 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                                 {transfer.note && (
                                   <p className="text-xs text-muted-foreground mt-1">{transfer.note}</p>
                                 )}
+                                {isAdmin && transfer.fee_company + transfer.fee_profit > 0 && (
+                                  <p className="text-xs text-muted-foreground mt-1">
+                                    عمولة النقل: للشركة {formatCurrency(transfer.fee_company)} | ربح {formatCurrency(transfer.fee_profit)}
+                                  </p>
+                                )}
+                                {isAdmin && transfer.difference_customer + transfer.difference_company > 0 && (
+                                  <p className="text-xs text-muted-foreground mt-1">
+                                    {transfer.adjustment_type === 'refund'
+                                      ? <>فرق السعر: مرتجع من الشركة {formatCurrency(transfer.difference_company)} | مرتجع للزبون {formatCurrency(transfer.difference_customer)}</>
+                                      : <>فرق السعر: للشركة {formatCurrency(transfer.difference_company)} | على الزبون {formatCurrency(transfer.difference_customer)}</>}
+                                  </p>
+                                )}
                               </div>
                               <div className="text-left shrink-0">
                                 <p className="text-xs text-muted-foreground">{formatDate(transfer.transfer_date)}</p>
-                                {transfer.adjustment_type && transfer.adjustment_type !== 'none' && (
+                                {transfer.adjustment_type && transfer.adjustment_type !== 'none' && (transfer.adjustment_amount || 0) > 0 && (
                                   <Badge variant="outline" className="text-xs mt-1">
                                     {transfer.adjustment_type === 'customer_pays' ? 'دفع' : 'مرتجع'}: ₪{transfer.adjustment_amount}
                                   </Badge>

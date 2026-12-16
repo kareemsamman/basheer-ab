@@ -549,6 +549,7 @@ serve(async (req) => {
         start_date,
         end_date,
         insurance_price,
+        office_commission,
         cancelled,
         transferred,
         car:cars(car_number)
@@ -556,7 +557,8 @@ serve(async (req) => {
       .eq("client_id", client_id)
       .is("deleted_at", null)
       .eq("cancelled", false)
-      .eq("transferred", false)
+      // A transferred original still holds its own price and payments
+      .or("transferred.eq.false,transfer_keeps_balance.eq.true")
       .order("created_at", { ascending: false });
 
     if (policiesError) throw policiesError;
@@ -594,7 +596,7 @@ serve(async (req) => {
     }
 
     // Calculate totals
-    const totalInsurance = (policies || []).reduce((sum, p) => sum + (p.insurance_price || 0), 0);
+    const totalInsurance = (policies || []).reduce((sum, p) => sum + (p.insurance_price || 0) + (p.office_commission || 0), 0);
     const totalPaid = payments.filter(p => !p.refused).reduce((sum, p) => sum + (p.amount || 0), 0);
     const totalRemaining = Math.max(0, totalInsurance - totalPaid);
 

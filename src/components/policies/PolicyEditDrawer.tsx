@@ -12,6 +12,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { transferDb } from "@/lib/transferDb";
+import { isEmptiedByTransfer, transferFileProfit } from "@/lib/transferAdjustment";
 import { Loader2, Save, X } from "lucide-react";
 import { calculatePolicyProfit } from "@/lib/pricingCalculator";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
@@ -31,6 +33,9 @@ interface PolicyEditDrawerProps {
     cancelled: boolean | null;
     transferred: boolean | null;
     transferred_car_number: string | null;
+    transferred_from_policy_id?: string | null;
+    transfer_keeps_balance?: boolean;
+    transfer_fee_only?: boolean;
     is_under_24: boolean | null;
     notes: string | null;
     broker_id: string | null;
@@ -305,6 +310,29 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
         profit = result.profit;
       }
 
+      if (policy.transfer_fee_only || isEmptiedByTransfer(policy)) {
+        // Pricing rules don't apply here: a transfer file holds only the fee and the price
+        // difference, and an old transferred original already gave its cost and profit away
+        const { data: stored, error: storedError } = await transferDb
+          .from('policies')
+          .select('insurance_price, office_commission, payed_for_company, profit')
+          .eq('id', policy.id)
+          .single();
+        if (storedError) throw storedError;
+        companyPayment = stored.payed_for_company || 0;
+        profit = stored.profit || 0;
+        if (policy.transfer_fee_only) {
+          if (formData.policy_type_parent === 'CIVIL_LIABILITY') {
+            companyPayment = parseFloat(formData.company_cost);
+          }
+          profit = transferFileProfit(stored, {
+            insurancePrice,
+            officeCommission: parseFloat(formData.office_commission) || 0,
+            companyPayment,
+          });
+        }
+      }
+
       // Update client's under24 fields
       await supabase
         .from('clients')
@@ -331,7 +359,9 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
           office_commission: parseFloat(formData.office_commission) || 0,
           cancelled: formData.cancelled,
           transferred: formData.transferred,
-          transferred_car_number: formData.transferred ? formData.transferred_car_number : null,
+          // On a policy opened by a transfer this is the car it came from - leave it as stored
+          transferred_car_number: policy.transferred_from_policy_id ? undefined
+            : formData.transferred ? formData.transferred_car_number : null,
           issue_date: formData.issue_date || formData.start_date,
           is_under_24: formData.under24_type !== 'none',
           notes: formData.notes || null,
@@ -587,10 +617,10 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
               </div>
             )}
 
-            {/* Office Commission - only for ELZAMI */}
-            {formData.policy_type_parent === 'ELZAMI' && (
+            {/* Office Commission - for ELZAMI, and the fee of a policy opened by a transfer */}
+            {(formData.policy_type_parent === 'ELZAMI' || policy.transfer_fee_only) && (
               <div className="space-y-1.5">
-                <Label className="text-right block text-sm text-amber-600">عمولة للمكتب (₪)</Label>
+                <Label className="text-right block text-sm text-amber-600">{policy.transfer_fee_only ? 'عمولة النقل' : 'عمولة للمكتب'} (₪)</Label>
                 <Input
                   type="number"
                   value={formData.office_commission}

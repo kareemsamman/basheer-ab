@@ -69,6 +69,8 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { transferChargeTarget } from '@/lib/transferAdjustment';
+import { HOLDS_BALANCE_FILTER, getRenewalTerms, transferDb } from '@/lib/transferDb';
 import { toast } from 'sonner';
 import { CarDrawer } from '@/components/cars/CarDrawer';
 import { PolicyDetailsDrawer } from '@/components/policies/PolicyDetailsDrawer';
@@ -159,6 +161,8 @@ interface PolicyRecord {
   transferred_car_number: string | null;
   transferred_to_car_number: string | null;
   transferred_from_policy_id: string | null;
+  transfer_keeps_balance: boolean;
+  transfer_fee_only: boolean;
   group_id: string | null;
   notes: string | null;
   broker_id: string | null;
@@ -453,12 +457,13 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
   const fetchPolicies = async () => {
     setLoadingPolicies(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await transferDb
         .from('policies')
         .select(`
           id, policy_number, policy_type_parent, policy_type_child, start_date, end_date,
           insurance_price, office_commission, profit, cancelled, transferred, group_id,
           transferred_car_number, transferred_to_car_number, transferred_from_policy_id,
+          transfer_keeps_balance, transfer_fee_only,
           created_at, branch_id, notes, broker_id, broker_direction,
           company:insurance_companies(name, name_ar),
           car:cars(id, car_number),
@@ -490,12 +495,12 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
   const fetchPaymentSummary = async () => {
     try {
       // Get ALL active policies for this client (including ELZAMI for complete view)
-      const { data: policiesData } = await supabase
+      const { data: policiesData } = await transferDb
         .from('policies')
         .select('id, group_id, insurance_price, office_commission, profit, policy_type_parent, cancelled, transferred')
         .eq('client_id', client.id)
         .eq('cancelled', false)
-        .eq('transferred', false)
+        .or(HOLDS_BALANCE_FILTER)
         .is('deleted_at', null);
 
       if (!policiesData || policiesData.length === 0) {
@@ -841,7 +846,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
   const handleRenewPolicy = async (policyId: string) => {
     try {
       // Fetch policy details with children
-      const { data: policy, error } = await supabase
+      const { data: policy, error } = await transferDb
         .from('policies')
         .select(`
           *,
@@ -861,6 +866,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
         categorySlug = 'THIRD_FULL';
       }
       
+      const terms = await getRenewalTerms(policy);
       setRenewalData({
         clientId: policy.client_id,
         carId: policy.car_id,
@@ -868,10 +874,10 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
         policyTypeParent: policy.policy_type_parent,
         policyTypeChild: policy.policy_type_child,
         companyId: policy.company_id,
-        insurancePrice: policy.insurance_price,
-        brokerBuyPrice: policy.broker_buy_price,
+        insurancePrice: terms.insurancePrice,
+        brokerBuyPrice: terms.brokerBuyPrice,
         // CIVIL_LIABILITY: the company share was entered by hand - carry it over
-        companyCost: policy.policy_type_parent === 'CIVIL_LIABILITY' ? policy.payed_for_company : null,
+        companyCost: policy.policy_type_parent === 'CIVIL_LIABILITY' ? terms.companyCost : null,
         notes: policy.notes,
         childrenIds: policy.policy_children?.map((pc: any) => pc.child_id) || [],
         originalEndDate: policy.end_date,
@@ -888,7 +894,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
   const handleRenewPackage = async (policyIds: string[]) => {
     try {
       // Fetch all policies in the package
-      const { data: policiesData, error } = await supabase
+      const { data: policiesData, error } = await transferDb
         .from('policies')
         .select('*, policy_children(child_id)')
         .in('id', policyIds);
@@ -922,17 +928,20 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
       }
 
       // Build addons from other policies
-      const addons = addonPolicies
-        .map(p => ({
+      const addons = await Promise.all(addonPolicies.map(async p => {
+        const terms = await getRenewalTerms(p);
+        return {
           type: p.policy_type_parent.toLowerCase() as 'elzami' | 'third_full' | 'road_service' | 'accident_fee_exemption' | 'civil_liability',
           companyId: p.company_id,
-          insurancePrice: p.insurance_price,
+          insurancePrice: terms.insurancePrice,
           roadServiceId: p.road_service_id,
           accidentFeeServiceId: p.accident_fee_service_id,
           policyTypeChild: p.policy_type_child,
-          brokerBuyPrice: p.broker_buy_price,
-          companyCost: p.policy_type_parent === 'CIVIL_LIABILITY' ? p.payed_for_company : null,
-        }));
+          brokerBuyPrice: terms.brokerBuyPrice,
+          companyCost: p.policy_type_parent === 'CIVIL_LIABILITY' ? terms.companyCost : null,
+        };
+      }));
+      const mainTerms = await getRenewalTerms(mainPolicy);
       
       // Collect all children IDs (deduplicated)
       const allChildrenIds = [...new Set(
@@ -946,9 +955,9 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
         policyTypeParent: mainPolicy.policy_type_parent,
         policyTypeChild: mainPolicy.policy_type_child,
         companyId: mainPolicy.company_id,
-        insurancePrice: mainPolicy.insurance_price,
-        brokerBuyPrice: mainPolicy.broker_buy_price,
-        companyCost: mainPolicy.policy_type_parent === 'CIVIL_LIABILITY' ? mainPolicy.payed_for_company : null,
+        insurancePrice: mainTerms.insurancePrice,
+        brokerBuyPrice: mainTerms.brokerBuyPrice,
+        companyCost: mainPolicy.policy_type_parent === 'CIVIL_LIABILITY' ? mainTerms.companyCost : null,
         notes: mainPolicy.notes,
         packageAddons: addons,
         childrenIds: allChildrenIds,
@@ -1922,8 +1931,11 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
                   setPolicyDetailsOpen(true);
                 }}
                 onTransferPackage={(policyIds) => {
-                  if (policyIds.length > 0) {
-                    setSelectedPolicyId(policyIds[0]);
+                  // Open on the insurance itself, skipping members already transferred or cancelled
+                  const target = transferChargeTarget(
+                    policies.filter(p => policyIds.includes(p.id) && !p.transferred && !p.cancelled));
+                  if (target) {
+                    setSelectedPolicyId(target.id);
                     setTransferOpen(true);
                   }
                 }}

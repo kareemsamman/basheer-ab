@@ -35,7 +35,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { useAuth } from "@/hooks/useAuth";
 import { Card } from "@/components/ui/card";
-import { transferCashAmount } from "@/lib/transferAdjustment";
+import { transferDb } from "@/lib/transferDb";
+import { transferChargeTarget, transferTotals, type TransferDifferenceType } from "@/lib/transferAdjustment";
 
 interface TransferPolicyModalProps {
   open: boolean;
@@ -81,7 +82,8 @@ const POLICY_TYPE_LABELS: Record<string, string> = {
   CIVIL_LIABILITY: "مسؤولية مدنية",
 };
 
-type AdjustmentType = "none" | "customer_pays" | "refund";
+const toAmount = (value: string) => Math.max(0, parseFloat(value) || 0);
+const money = (value: number) => `₪${value.toLocaleString()}`;
 
 export function TransferPolicyModal({
   open,
@@ -115,11 +117,24 @@ export function TransferPolicyModal({
   const [transferDate, setTransferDate] = useState(new Date().toISOString().split("T")[0]);
   const [note, setNote] = useState("");
   
-  // Money adjustment
-  const [adjustmentType, setAdjustmentType] = useState<AdjustmentType>("none");
-  const [adjustmentAmount, setAdjustmentAmount] = useState("");
-  const [adjustmentCollected, setAdjustmentCollected] = useState(false);
-  const [adjustmentNote, setAdjustmentNote] = useState("");
+  // Transfer fee: what the company takes and what the office earns
+  const [feeCompany, setFeeCompany] = useState("");
+  const [feeProfit, setFeeProfit] = useState("");
+
+  // Price difference between the cars (e.g. comprehensive)
+  const [differenceType, setDifferenceType] = useState<TransferDifferenceType>("none");
+  const [differenceCustomer, setDifferenceCustomer] = useState("");
+  const [differenceCompany, setDifferenceCompany] = useState("");
+  const [differenceNote, setDifferenceNote] = useState("");
+  const [collected, setCollected] = useState(false);
+
+  const totals = transferTotals({
+    feeCompany: toAmount(feeCompany),
+    feeProfit: toAmount(feeProfit),
+    differenceType,
+    differenceCustomer: toAmount(differenceCustomer),
+    differenceCompany: toAmount(differenceCompany),
+  });
   
   // SMS
   const [sendSms, setSendSms] = useState(true);
@@ -271,222 +286,53 @@ export function TransferPolicyModal({
       return;
     }
 
-    if (adjustmentType !== "none" && (!adjustmentAmount || parseFloat(adjustmentAmount) <= 0)) {
-      toast({ title: "خطأ", description: "مبلغ التعديل المالي مطلوب", variant: "destructive" });
+    if (differenceType !== "none" && toAmount(differenceCustomer) + toAmount(differenceCompany) <= 0) {
+      toast({ title: "خطأ", description: "مبلغ فرق السعر مطلوب", variant: "destructive" });
       return;
     }
 
     setSaving(true);
     try {
-      const selectedCar = cars.find(c => c.id === selectedCarId);
-      
       // Determine which policies to transfer
       const policiesToTransfer = [policyId];
       if (transferPackage && relatedPolicies.length > 0) {
         policiesToTransfer.push(...relatedPolicies.map(p => p.id));
       }
       
-      // Fetch original policy details for all policies being transferred
       const { data: originalPolicies, error: fetchError } = await supabase
         .from("policies")
-        .select("*")
+        .select("id, policy_type_parent")
         .in("id", policiesToTransfer);
 
       if (fetchError) throw fetchError;
-      if (!originalPolicies || originalPolicies.length === 0) {
+      const chargedPolicy = transferChargeTarget(originalPolicies || []);
+      if (!originalPolicies || !chargedPolicy) {
         throw new Error("لم يتم العثور على الوثائق");
       }
-      // The transfer is not atomic: one that failed halfway has already marked
-      // the originals as transferred, and transferring them again would create
-      // a second copy of the new package
-      if (originalPolicies.some(p => p.transferred)) {
-        throw new Error("هذه الوثيقة محولة مسبقاً - حدّث الصفحة وافحص الوثيقة الجديدة قبل المحاولة مرة أخرى");
-      }
 
-      // Generate new group_id if transferring package
-      let newGroupId: string | null = null;
-      
-      if (transferPackage && policiesToTransfer.length > 1) {
-        newGroupId = crypto.randomUUID();
-        
-        // Create entry in policy_groups table for the new package
-        const { error: groupError } = await supabase
-          .from("policy_groups")
-          .insert({
-            id: newGroupId,
-            client_id: clientId,
-            car_id: selectedCarId,
-            name: `باقة محولة - ${selectedCar?.car_number || ""}`,
-          });
-        
-        if (groupError) throw groupError;
-      }
+      // One database transaction: the originals keep their price, payments and debt, and
+      // the new files open at 0 with only the fee and the price difference
+      const { data: transferred, error: transferError } = await transferDb.rpc("transfer_policies", {
+        p_policy_ids: policiesToTransfer,
+        p_charged_policy_id: chargedPolicy.id,
+        p_to_car_id: selectedCarId,
+        p_transfer_date: transferDate,
+        p_fee_company: toAmount(feeCompany),
+        p_fee_profit: toAmount(feeProfit),
+        p_difference_type: differenceType,
+        p_difference_customer: toAmount(differenceCustomer),
+        p_difference_company: toAmount(differenceCompany),
+        p_collected: collected && totals.customerOwes > 0,
+        p_note: note || null,
+        p_difference_note: differenceNote || null,
+      });
 
-      // Build mapping of old policy ID -> new policy ID
-      const policyIdMap: Map<string, string> = new Map();
-      const newPolicyIds: string[] = [];
+      if (transferError) throw transferError;
+
+      const policyIdMap = new Map((transferred || []).map(t => [t.old_policy_id, t.new_policy_id]));
       const servicePolicyTypes = ["ROAD_SERVICE", "ACCIDENT_FEE_EXEMPTION"];
 
-      // PHASE 1: Mark all original policies as transferred and create all new policies
-      // This ensures the new group has the full price total before we move payments
-      for (const originalPolicy of originalPolicies) {
-        // 1. Mark original policy as transferred, zero out financials
-        const { error: updateOriginalError } = await supabase
-          .from("policies")
-          .update({
-            transferred: true,
-            end_date: transferDate,
-            transferred_to_car_number: selectedCar?.car_number || null,
-            payed_for_company: 0,
-            profit: 0,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", originalPolicy.id);
-
-        if (updateOriginalError) throw updateOriginalError;
-
-        // 2. Create new policy - keep ORIGINAL insurance_price 
-        // The trigger validates against GROUP total, so all policies must exist first
-        let adjustedInsurancePrice = originalPolicy.insurance_price;
-        let adjustedProfit = originalPolicy.profit;
-        if (originalPolicy.id === policyId && adjustmentType === "customer_pays" && adjustmentAmount) {
-          const adjustAmt = parseFloat(adjustmentAmount);
-          adjustedInsurancePrice += adjustAmt;
-          adjustedProfit = (originalPolicy.profit || 0) + adjustAmt;
-        }
-        
-        const newPolicyData = {
-          client_id: originalPolicy.client_id,
-          car_id: selectedCarId,
-          company_id: originalPolicy.company_id,
-          policy_type_parent: originalPolicy.policy_type_parent,
-          policy_type_child: originalPolicy.policy_type_child,
-          policy_number: originalPolicy.policy_number,
-          start_date: transferDate,
-          end_date: originalPolicy.end_date,
-          insurance_price: adjustedInsurancePrice,
-          office_commission: originalPolicy.office_commission,
-          is_under_24: originalPolicy.is_under_24,
-          profit: adjustedProfit,
-          payed_for_company: originalPolicy.payed_for_company,
-          broker_id: originalPolicy.broker_id,
-          broker_direction: originalPolicy.broker_direction,
-          broker_buy_price: originalPolicy.broker_buy_price,
-          category_id: originalPolicy.category_id,
-          branch_id: originalPolicy.branch_id,
-          road_service_id: originalPolicy.road_service_id,
-          accident_fee_service_id: originalPolicy.accident_fee_service_id,
-          company_cost_snapshot: originalPolicy.company_cost_snapshot,
-          elzami_cost: originalPolicy.elzami_cost,
-          transferred_car_number: currentCar?.car_number || null,
-          transferred_from_policy_id: originalPolicy.id,
-          group_id: newGroupId,
-          notes: `تحويل من سيارة ${currentCar?.car_number || "غير محدد"} - ${originalPolicy.notes || ""}`.trim(),
-          created_by_admin_id: user?.id,
-        };
-
-        const { data: newPolicy, error: insertError } = await supabase
-          .from("policies")
-          .insert(newPolicyData)
-          .select("id")
-          .single();
-
-        if (insertError) throw insertError;
-        
-        policyIdMap.set(originalPolicy.id, newPolicy.id);
-        newPolicyIds.push(newPolicy.id);
-
-        // 3. Create policy transfer audit record
-        const { error: transferError } = await supabase
-          .from("policy_transfers")
-          .insert({
-            policy_id: originalPolicy.id,
-            new_policy_id: newPolicy.id,
-            client_id: clientId,
-            from_car_id: currentCar?.id,
-            to_car_id: selectedCarId,
-            transfer_date: transferDate,
-            note: note || null,
-            adjustment_type: originalPolicy.id === policyId ? adjustmentType : "none",
-            adjustment_amount: originalPolicy.id === policyId && adjustmentType !== "none" 
-              ? parseFloat(adjustmentAmount) 
-              : null,
-            created_by_admin_id: user?.id,
-            branch_id: branchId,
-          });
-
-        if (transferError) throw transferError;
-      }
-
-      // PHASE 2: Now move payments and files (after ALL new policies exist)
-      // This ensures the group total is correct when trigger validates
-      for (const originalPolicy of originalPolicies) {
-        const newPolicyId = policyIdMap.get(originalPolicy.id);
-        if (!newPolicyId) continue;
-
-        // 4. MOVE payments from old policy to new policy
-        const { error: movePaymentsError } = await supabase
-          .from("policy_payments")
-          .update({ policy_id: newPolicyId })
-          .eq("policy_id", originalPolicy.id);
-
-        if (movePaymentsError) throw movePaymentsError;
-
-        // 5. MOVE policy files (insurance + CRM) from old to new policy
-        const { error: moveFilesError } = await supabase
-          .from("media_files")
-          .update({ entity_id: newPolicyId })
-          .eq("entity_id", originalPolicy.id)
-          .in("entity_type", ["policy", "policy_insurance", "policy_crm"])
-          .is("deleted_at", null);
-
-        if (moveFilesError) throw moveFilesError;
-      }
-
-      // A price difference is a receivable unless cash collection was explicitly confirmed.
-      if (adjustmentType === "customer_pays" && adjustmentAmount && adjustmentCollected) {
-        const newMainPolicyId = policyIdMap.get(policyId);
-        const paidAmt = transferCashAmount(parseFloat(adjustmentAmount), adjustmentCollected);
-        if (newMainPolicyId && paidAmt > 0) {
-          const { error: payError } = await supabase
-            .from("policy_payments")
-            .insert({
-              policy_id: newMainPolicyId,
-              payment_type: "cash",
-              amount: paidAmt,
-              payment_date: transferDate,
-              notes: `دفعة عند تحويل الوثيقة من سيارة ${currentCar?.car_number || ""}${adjustmentNote ? ` - ${adjustmentNote}` : ""}`.trim(),
-              created_by_admin_id: user?.id,
-              branch_id: branchId,
-              // policy_payments.source only accepts 'user' | 'system'; 'system'
-              // is reserved for the locked ELZAMI payments the wizard generates.
-              // This one is a real payment an operator typed in, so it stays a
-              // normal editable payment — the transfer is recorded in notes.
-              source: "user",
-            } as any);
-          if (payError) throw payError;
-        }
-      }
-
-      // 6. Create wallet transaction only for refunds (customer_pays is already added to insurance_price)
-      if (adjustmentType === "refund" && adjustmentAmount && newPolicyIds.length > 0) {
-        const { error: walletError } = await supabase
-          .from("customer_wallet_transactions")
-          .insert({
-            client_id: clientId,
-            policy_id: newPolicyIds[0],
-            transaction_type: "transfer_refund_owed",
-            amount: parseFloat(adjustmentAmount),
-            description: `مرتجع تحويل وثيقة ${policyNumber || ""} - مستحق للعميل`,
-            notes: adjustmentNote || null,
-            created_by_admin_id: user?.id,
-            branch_id: branchId,
-          });
-
-        if (walletError) throw walletError;
-      }
-
-      // 6. Send SMS if enabled
+      // Send SMS if enabled
       if (sendSms && clientPhone && smsMessage) {
         try {
           const { error: smsError } = await supabase.functions.invoke("send-sms", {
@@ -494,7 +340,7 @@ export function TransferPolicyModal({
               phone: clientPhone,
               message: smsMessage,
               client_id: clientId,
-              policy_id: newPolicyIds[0] || policyId,
+              policy_id: policyIdMap.get(chargedPolicy.id) || policyId,
               sms_type: "manual",
               branch_id: branchId,
             },
@@ -578,8 +424,8 @@ export function TransferPolicyModal({
         toast({ 
           title: "تم التحويل بنجاح", 
           description: transferCount > 1 
-            ? `تم تحويل ${transferCount} وثائق - الوثائق القديمة انتهت بتاريخ التحويل ووثائق جديدة تم إنشاؤها للسيارة الجديدة`
-            : "تم تحويل الوثيقة - الوثيقة القديمة انتهت بتاريخ التحويل ووثيقة جديدة تم إنشاؤها للسيارة الجديدة"
+            ? `تم فتح ${transferCount} وثائق جديدة للسيارة الجديدة بسعر 0 - السعر والدفعات باقيين على الوثائق القديمة`
+            : "تم فتح وثيقة جديدة للسيارة الجديدة بسعر 0 - السعر والدفعات باقيين على الوثيقة القديمة"
         });
       }
       onTransferred();
@@ -603,10 +449,13 @@ export function TransferPolicyModal({
     setSelectedCarId("");
     setTransferDate(new Date().toISOString().split("T")[0]);
     setNote("");
-    setAdjustmentType("none");
-    setAdjustmentAmount("");
-    setAdjustmentCollected(false);
-    setAdjustmentNote("");
+    setFeeCompany("");
+    setFeeProfit("");
+    setDifferenceType("none");
+    setDifferenceCustomer("");
+    setDifferenceCompany("");
+    setDifferenceNote("");
+    setCollected(false);
     setSendSms(true);
     setSmsMessage("");
     setShowNewCarForm(false);
@@ -819,63 +668,136 @@ export function TransferPolicyModal({
             />
           </div>
 
-          {/* Money Adjustment */}
+          {/* Transfer fee */}
           <div className="space-y-3 p-3 border rounded-lg bg-muted/30">
-            <Label className="font-medium">تعديل مالي (فرق)</Label>
-            <RadioGroup 
-              value={adjustmentType} 
-              onValueChange={(v) => {
-                setAdjustmentType(v as AdjustmentType);
-                setAdjustmentCollected(false);
-              }}
+            <div className="flex items-center justify-between">
+              <Label className="font-medium">عمولة النقل</Label>
+              <span className="text-sm font-bold text-primary ltr-nums">{money(totals.fee)}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="transfer-fee-company" className="text-xs">مستحق للشركة (₪)</Label>
+                <Input
+                  id="transfer-fee-company"
+                  type="number"
+                  min="0"
+                  value={feeCompany}
+                  onChange={(e) => setFeeCompany(e.target.value)}
+                  placeholder="0"
+                  dir="ltr"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="transfer-fee-profit" className="text-xs">ربح المكتب (₪)</Label>
+                <Input
+                  id="transfer-fee-profit"
+                  type="number"
+                  min="0"
+                  value={feeProfit}
+                  onChange={(e) => setFeeProfit(e.target.value)}
+                  placeholder="0"
+                  dir="ltr"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Price difference */}
+          <div className="space-y-3 p-3 border rounded-lg bg-muted/30">
+            <Label className="font-medium">فرق سعر بين السيارتين (مثلاً شامل)</Label>
+            <RadioGroup
+              value={differenceType}
+              onValueChange={(v) => setDifferenceType(v as TransferDifferenceType)}
               className="space-y-2"
             >
               <div className="flex items-center gap-2">
                 <RadioGroupItem value="none" id="adj-none" />
-                <Label htmlFor="adj-none" className="cursor-pointer">لا يوجد تعديل</Label>
+                <Label htmlFor="adj-none" className="cursor-pointer">لا يوجد فرق</Label>
               </div>
               <div className="flex items-center gap-2">
                 <RadioGroupItem value="customer_pays" id="adj-customer-pays" />
-                <Label htmlFor="adj-customer-pays" className="cursor-pointer">فرق مطلوب من العميل</Label>
+                <Label htmlFor="adj-customer-pays" className="cursor-pointer">فرق مطلوب من الزبون</Label>
               </div>
               <div className="flex items-center gap-2">
                 <RadioGroupItem value="refund" id="adj-refund" />
-                <Label htmlFor="adj-refund" className="cursor-pointer">نحن ندفع للعميل (مرتجع)</Label>
+                <Label htmlFor="adj-refund" className="cursor-pointer">مرتجع للزبون</Label>
               </div>
             </RadioGroup>
 
-            {adjustmentType === "customer_pays" && (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="transfer-cash-collected"
-                  checked={adjustmentCollected}
-                  onCheckedChange={(checked) => setAdjustmentCollected(checked === true)}
-                />
-                <Label htmlFor="transfer-cash-collected">تم استلام الفرق نقداً</Label>
-              </div>
-            )}
-
-            {adjustmentType !== "none" && (
+            {differenceType !== "none" && (
               <div className="space-y-3 pt-2 border-t">
-                <div className="space-y-2">
-                  <Label>المبلغ (₪) *</Label>
-                  <Input
-                    type="number"
-                    value={adjustmentAmount}
-                    onChange={(e) => setAdjustmentAmount(e.target.value)}
-                    placeholder="0"
-                    min="0"
-                    dir="ltr"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="transfer-diff-company" className="text-xs">
+                      {differenceType === "refund" ? "مرتجع من الشركة (₪)" : "مستحق للشركة (₪)"}
+                    </Label>
+                    <Input
+                      id="transfer-diff-company"
+                      type="number"
+                      min="0"
+                      value={differenceCompany}
+                      onChange={(e) => setDifferenceCompany(e.target.value)}
+                      placeholder="0"
+                      dir="ltr"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="transfer-diff-customer" className="text-xs">
+                      {differenceType === "refund" ? "مرتجع للزبون (₪)" : "مستحق على الزبون (₪)"}
+                    </Label>
+                    <Input
+                      id="transfer-diff-customer"
+                      type="number"
+                      min="0"
+                      value={differenceCustomer}
+                      onChange={(e) => setDifferenceCustomer(e.target.value)}
+                      placeholder="0"
+                      dir="ltr"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <Label>ملاحظة للتعديل المالي</Label>
+                <div className="space-y-1">
+                  <Label className="text-xs">ملاحظة للفرق</Label>
                   <Input
-                    value={adjustmentNote}
-                    onChange={(e) => setAdjustmentNote(e.target.value)}
+                    value={differenceNote}
+                    onChange={(e) => setDifferenceNote(e.target.value)}
                     placeholder="سبب الفرق..."
                   />
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* What gets recorded */}
+          <div className="p-3 border rounded-lg space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span>مستحق على الزبون</span>
+              <span className="font-bold ltr-nums">{money(totals.customerOwes)}</span>
+            </div>
+            {differenceType === "refund" && (
+              <div className="flex justify-between">
+                <span>مرتجع للزبون (محفظة)</span>
+                <span className="font-bold ltr-nums">{money(toAmount(differenceCustomer))}</span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span>{totals.companyDue < 0 ? "مستحق من الشركة" : "مستحق للشركة"}</span>
+              <span className="font-bold ltr-nums">{money(Math.abs(totals.companyDue))}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>ربح المكتب</span>
+              <span className={totals.profit < 0 ? "font-bold ltr-nums text-destructive" : "font-bold ltr-nums"}>{money(totals.profit)}</span>
+            </div>
+            {totals.customerOwes > 0 && (
+              <div className="flex items-center gap-2 pt-2 border-t">
+                <Checkbox
+                  id="transfer-cash-collected"
+                  checked={collected}
+                  onCheckedChange={(checked) => setCollected(checked === true)}
+                />
+                <Label htmlFor="transfer-cash-collected" className="cursor-pointer">
+                  الزبون دفع {money(totals.customerOwes)} نقداً
+                </Label>
               </div>
             )}
           </div>
@@ -921,7 +843,7 @@ export function TransferPolicyModal({
           {/* Warning */}
           <div className="flex items-center gap-2 p-3 bg-amber-500/10 text-amber-700 rounded-lg text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>سيتم تحديث السيارة في الوثيقة وتسجيل التحويل</span>
+            <span>الوثيقة القديمة بتنتهي بتاريخ التحويل وبتضل بسعرها ودفعاتها، والجديدة بتنفتح بسعر 0</span>
           </div>
         </div>
 

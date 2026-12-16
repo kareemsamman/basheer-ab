@@ -6,7 +6,9 @@
 - Generate client file numbers with the database sequence and check all existing clients, including archived clients, before returning a number; imports can put stored numbers ahead of the sequence.
 
 # Transfer accounting
-- Keep transfer price differences separate from collection confirmation and preserve office commission on replacement policies; otherwise transfers can erase debt or invent cash payments.
+- A transfer opens a new file through the `transfer_policies` RPC (one transaction): the original keeps its price, payments, company cost and debt (`transfer_keeps_balance`), and the new policy starts at 0 (`transfer_fee_only`) with only the transfer fee in `office_commission` and the price difference in `insurance_price`. Never copy the original price or move its payments.
+- Originals transferred before this model have neither flag and count as 0; test with `isEmptiedByTransfer`, not `transferred` alone. Pricing rules never apply to a transfer file.
+- Cash is recorded at transfer only when collection is explicitly confirmed.
 
 # Client phone validation
 - Share primary-phone validation across client forms and policy wizard, backed by database insert/phone-change and policy insert/client-change triggers; this covers all creation paths without blocking unrelated edits to legacy records.

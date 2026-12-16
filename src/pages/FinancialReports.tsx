@@ -23,6 +23,8 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { transferDb } from "@/lib/transferDb";
+import { isEmptiedByTransfer } from "@/lib/transferAdjustment";
 import { toast } from "sonner";
 import { useProfitSummary } from "@/hooks/useProfitSummary";
 import { Link } from "react-router-dom";
@@ -143,7 +145,7 @@ const fetchFinancialData = async () => {
     // Get payments with policy info to filter out deleted policies AND ELZAMI
     supabase.from('policy_payments').select('amount, refused, policies(deleted_at, policy_type_parent)').neq('refused', true).gte('created_at', '2026-01-01'),
     supabase.from('customer_wallet_transactions').select('amount, transaction_type').eq('transaction_type', 'refund').gte('created_at', '2026-01-01'),
-    supabase.from('policies').select('payed_for_company, profit, company_id, cancelled, transferred, policy_type_parent, insurance_companies!policies_company_id_fkey(broker_id)').is('deleted_at', null).gte('created_at', '2026-01-01'),
+    transferDb.from('policies').select('payed_for_company, profit, company_id, cancelled, transferred, transfer_keeps_balance, policy_type_parent, insurance_companies!policies_company_id_fkey(broker_id)').is('deleted_at', null).gte('created_at', '2026-01-01'),
     supabase.from('company_settlements').select('total_amount, refused').eq('status', 'completed').neq('refused', true).gte('created_at', '2026-01-01'),
     supabase.from('broker_settlements').select('total_amount, direction, status').eq('status', 'completed').gte('created_at', '2026-01-01'),
     supabase.from('policies').select('broker_buy_price, insurance_price, broker_direction').is('deleted_at', null).eq('cancelled', false).eq('broker_direction', 'from_broker').gte('created_at', '2026-01-01'),
@@ -172,8 +174,8 @@ const fetchFinancialData = async () => {
   let totalProfit = 0;
   (policiesRes.data || []).forEach((p: any) => {
     const isCancelled = p.cancelled;
-    const isTransferred = p.transferred;
-    // Transferred policies have 0 company payment/profit - skip them
+    const isTransferred = isEmptiedByTransfer(p);
+    // The money of these moved to the new policy (old transfers) - skip them
     if (isTransferred) return;
     const multiplier = isCancelled ? -1 : 1;
     totalProfit += (Number(p.profit) || 0) * multiplier;

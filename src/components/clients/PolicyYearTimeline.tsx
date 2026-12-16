@@ -58,6 +58,8 @@ interface PolicyRecord {
   transferred_car_number: string | null;
   transferred_to_car_number: string | null;
   transferred_from_policy_id: string | null;
+  transfer_keeps_balance?: boolean;
+  transfer_fee_only?: boolean;
   group_id: string | null;
   notes: string | null;
   broker_id?: string | null;
@@ -700,7 +702,8 @@ export function PolicyYearTimeline({
       const paid = paymentInfo[p.id]?.paid || 0;
       const price = p.insurance_price + (p.office_commission || 0);
       totalPaid += paid;
-      if (p.policy_type_parent === 'ELZAMI') {
+      // A transfer file has no compulsory premium - its fee is agency debt even on ELZAMI
+      if (p.policy_type_parent === 'ELZAMI' && !p.transfer_fee_only) {
         elzamiPaid += paid;
         elzamiPrice += price;
       } else {
@@ -710,7 +713,7 @@ export function PolicyYearTimeline({
 
     const nonElzamiPaid = totalPaid - Math.min(elzamiPaid, elzamiPrice);
     const remaining = Math.max(0, nonElzamiPrice - nonElzamiPaid);
-    const isPaid = remaining <= 0 && pkg.totalPrice > 0;
+    const isPaid = remaining <= 0 && (pkg.totalPrice > 0 || pkg.allPolicies.every(p => p.transfer_fee_only));
 
     return { totalPaid, remaining, isPaid };
   };
@@ -911,6 +914,12 @@ function PolicyPackageCard({
   const isCancelled = pkg.status === 'cancelled';
   const isPkg = isPackageProp || (pkg.addons.length > 0 && pkg.mainPolicy !== null);
   const hasUnpaid = !paymentStatus.isPaid;
+  // A transferred original keeps its own debt, so it stays payable
+  const showUnpaid = hasUnpaid && (isActive || (!isCancelled && !!policy.transfer_keeps_balance && paymentStatus.remaining > 0));
+  // Opened by a transfer: the price is 0 (or the difference) and the fee is listed under it
+  const isTransferFile = !!policy.transfer_fee_only;
+  const insuranceTotal = pkg.allPolicies.reduce((sum, p) => sum + p.insurance_price, 0);
+  const transferFee = pkg.totalPrice - insuranceTotal;
 
   // Broker indicator: a policy/package issued through a broker. The amount is a
   // debt on the broker (not the client), so we surface it clearly on the card.
@@ -986,7 +995,7 @@ function PolicyPackageCard({
           {wasTransferredFrom && !isTransferred && (
             <Badge variant="outline" className="gap-1 text-xs bg-blue-500/10 border-blue-500/30 text-blue-600">
               <ArrowRightLeft className="h-3 w-3" />
-              محول من <span className="font-mono ltr-nums">{wasTransferredFrom}</span>
+              {isTransferFile ? 'منقولة' : 'محول'} من <span className="font-mono ltr-nums">{wasTransferredFrom}</span>
             </Badge>
           )}
 
@@ -1048,7 +1057,7 @@ function PolicyPackageCard({
           )}
 
           {/* Payment Status */}
-          {hasUnpaid && isActive && (
+          {showUnpaid && (
             <Badge variant="destructive" className="gap-1">
               <AlertCircle className="h-3 w-3" />
               متبقي ₪{paymentStatus.remaining.toLocaleString()}
@@ -1065,7 +1074,7 @@ function PolicyPackageCard({
 
           {/* Quick Actions */}
           <div className="flex items-center gap-1">
-            {hasUnpaid && isActive && (
+            {showUnpaid && (
               <Button
                 variant="outline"
                 size="sm"
@@ -1238,8 +1247,16 @@ function PolicyPackageCard({
                 "text-lg font-bold ltr-nums",
                 isActive ? "text-primary" : "text-muted-foreground"
               )}>
-                ₪{pkg.totalPrice.toLocaleString()}
+                ₪{(isTransferFile ? insuranceTotal : pkg.totalPrice).toLocaleString()}
               </p>
+              {isTransferFile && insuranceTotal > 0 && (
+                <p className="text-[11px] text-muted-foreground">فرق سعر النقل</p>
+              )}
+              {isTransferFile && transferFee > 0 && (
+                <p className="text-xs font-medium text-amber-600">
+                  + <span className="ltr-nums">₪{transferFee.toLocaleString()}</span> عمولة نقل
+                </p>
+              )}
             </div>
           </div>
         </div>

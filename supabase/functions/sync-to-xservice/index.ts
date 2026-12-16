@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { loadXServiceIdentities } from '../_shared/xserviceIdentity.ts';
+import { externalPrice } from '../_shared/transferPrice.ts';
 import { z } from 'npm:zod@3';
 
 Deno.serve(async (req) => {
@@ -62,7 +63,8 @@ Deno.serve(async (req) => {
       .select(`
         id, policy_type_parent, policy_number, start_date, end_date,
         insurance_price, payed_for_company, notes, car_id, client_id,
-        road_service_id, accident_fee_service_id, branch_id
+        road_service_id, accident_fee_service_id, branch_id,
+        transfer_fee_only, transferred_from_policy_id
       `)
       .eq("id", policy_id)
       .single();
@@ -163,7 +165,7 @@ Deno.serve(async (req) => {
         service_name: serviceName,
         start_date: policy.start_date,
         end_date: policy.end_date,
-        sell_price: policy.insurance_price || 0,
+        sell_price: await externalPrice(supabase, policy, "insurance_price"),
         notes: policy.notes || "",
       },
     };

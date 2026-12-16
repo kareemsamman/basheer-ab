@@ -28,6 +28,8 @@ import { Building2, Download, Wallet, FileText, ChevronLeft, Calendar, RotateCcw
 import { Progress } from '@/components/ui/progress';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { supabase } from '@/integrations/supabase/client';
+import { transferDb } from '@/lib/transferDb';
+import { isEmptiedByTransfer } from '@/lib/transferAdjustment';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
@@ -80,6 +82,7 @@ interface BrokerPolicyDetail {
   issue_date: string | null;
   cancelled: boolean | null;
   transferred: boolean | null;
+  transfer_keeps_balance: boolean;
   client_name: string | null;
   car_number: string | null;
   car_id: string | null;
@@ -177,7 +180,7 @@ export default function CompanySettlement() {
     // Exclude ELZAMI from totals
     const settlement = filtered.filter(p => p.policy_type_parent !== 'ELZAMI');
     const policySums = settlement.reduce((acc, p) => {
-      const isTransferred = p.transferred === true;
+      const isTransferred = isEmptiedByTransfer(p);
       return {
         totalPolicies: acc.totalPolicies + 1,
         totalInsurancePrice: acc.totalInsurancePrice + (Number(p.insurance_price) || 0),
@@ -402,7 +405,7 @@ export default function CompanySettlement() {
     try {
       const { startDate, endDate } = getDateRange();
 
-      let query = supabase
+      let query = transferDb
         .from('policies')
         .select(`
           id,
@@ -417,6 +420,7 @@ export default function CompanySettlement() {
           issue_date,
           cancelled,
           transferred,
+          transfer_keeps_balance,
           clients (full_name),
           cars (id, car_number, car_value, car_type),
           insurance_companies (name, name_ar)
@@ -463,6 +467,7 @@ export default function CompanySettlement() {
         issue_date: p.issue_date,
         cancelled: p.cancelled,
         transferred: p.transferred,
+        transfer_keeps_balance: p.transfer_keeps_balance,
         client_name: p.clients?.full_name || null,
         car_number: p.cars?.car_number || null,
         car_id: p.cars?.id || null,
@@ -479,7 +484,7 @@ export default function CompanySettlement() {
       const settlement = mapped.filter(p => p.policy_type_parent !== 'ELZAMI');
       const totals = settlement.reduce(
         (acc, p) => {
-          const isTransferred = p.transferred === true;
+          const isTransferred = isEmptiedByTransfer(p);
           return {
             totalPolicies: acc.totalPolicies + 1,
             totalInsurancePrice: acc.totalInsurancePrice + (Number(p.insurance_price) || 0),

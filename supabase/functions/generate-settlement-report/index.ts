@@ -88,6 +88,7 @@ serve(async (req) => {
         issue_date,
         cancelled,
         transferred,
+        transfer_keeps_balance,
         transferred_to_car_number,
         clients (full_name),
         cars (car_number, manufacturer_name, car_type, car_value)
@@ -141,11 +142,11 @@ serve(async (req) => {
     const activeSupplements = (supplements || []).filter((s: any) => !s.is_cancelled);
 
     // Calculate summary (policies + supplements) — match UI logic
-    // Exclude ELZAMI from totals; transferred policies have 0 company/profit
+    // Exclude ELZAMI from totals; policies emptied by an old transfer have 0 company/profit
     const settlementPolicies = (policies || []).filter((p: any) => p.policy_type_parent !== 'ELZAMI');
     const policySums = settlementPolicies.reduce(
       (acc: any, p: any) => {
-        const isTransferred = p.transferred === true;
+        const isTransferred = p.transferred === true && !p.transfer_keeps_balance;
         return {
           totalPolicies: acc.totalPolicies + 1,
           totalInsurancePrice: acc.totalInsurancePrice + (Number(p.insurance_price) || 0),
