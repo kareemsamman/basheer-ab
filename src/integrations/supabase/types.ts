@@ -3204,6 +3204,8 @@ export type Database = {
           profit: number | null
           road_service_id: string | null
           start_date: string
+          transfer_fee_only: boolean
+          transfer_keeps_balance: boolean
           transferred: boolean | null
           transferred_car_number: string | null
           transferred_from_policy_id: string | null
@@ -3252,6 +3254,8 @@ export type Database = {
           profit?: number | null
           road_service_id?: string | null
           start_date: string
+          transfer_fee_only?: boolean
+          transfer_keeps_balance?: boolean
           transferred?: boolean | null
           transferred_car_number?: string | null
           transferred_from_policy_id?: string | null
@@ -3299,6 +3303,8 @@ export type Database = {
           profit?: number | null
           road_service_id?: string | null
           start_date?: string
+          transfer_fee_only?: boolean
+          transfer_keeps_balance?: boolean
           transferred?: boolean | null
           transferred_car_number?: string | null
           transferred_from_policy_id?: string | null
@@ -3737,6 +3743,10 @@ export type Database = {
           client_id: string
           created_at: string
           created_by_admin_id: string | null
+          difference_company: number
+          difference_customer: number
+          fee_company: number
+          fee_profit: number
           from_car_id: string
           id: string
           new_policy_id: string | null
@@ -3753,6 +3763,10 @@ export type Database = {
           client_id: string
           created_at?: string
           created_by_admin_id?: string | null
+          difference_company?: number
+          difference_customer?: number
+          fee_company?: number
+          fee_profit?: number
           from_car_id: string
           id?: string
           new_policy_id?: string | null
@@ -3768,6 +3782,10 @@ export type Database = {
           client_id?: string
           created_at?: string
           created_by_admin_id?: string | null
+          difference_company?: number
+          difference_customer?: number
+          fee_company?: number
+          fee_profit?: number
           from_car_id?: string
           id?: string
           new_policy_id?: string | null
@@ -5969,6 +5987,26 @@ export type Database = {
       reverse_ledger_entry: {
         Args: { p_admin_id?: string; p_entry_id: string; p_reason?: string }
         Returns: string
+      }
+      transfer_policies: {
+        Args: {
+          p_charged_policy_id: string
+          p_collected?: boolean
+          p_difference_company?: number
+          p_difference_customer?: number
+          p_difference_note?: string
+          p_difference_type?: string
+          p_fee_company?: number
+          p_fee_profit?: number
+          p_note?: string
+          p_policy_ids: string[]
+          p_to_car_id: string
+          p_transfer_date: string
+        }
+        Returns: {
+          new_policy_id: string
+          old_policy_id: string
+        }[]
       }
       user_directory_get_by_ids: {
         Args: { p_ids: string[] }
