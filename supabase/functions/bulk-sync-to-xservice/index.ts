@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { previousPolicyRefs } from "../_shared/xserviceIdentity.ts";
+import { mayUseXService, previousPolicyRefs } from "../_shared/xserviceIdentity.ts";
 import { externalPrice } from "../_shared/transferPrice.ts";
 
 const corsHeaders = {
@@ -36,6 +36,9 @@ Deno.serve(async (req) => {
   const supabase = createClient(supabaseUrl, serviceKey);
 
   try {
+    if (!await mayUseXService(supabase, req, serviceKey)) return new Response(JSON.stringify({ error: 'غير مسموح' }), {
+      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
     const { offset = 0, limit = 20 } = await req.json();
 
     // 1. Fetch settings

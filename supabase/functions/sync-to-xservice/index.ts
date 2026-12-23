@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { loadXServiceIdentities, previousPolicyRefs } from '../_shared/xserviceIdentity.ts';
+import { loadXServiceIdentities, mayUseXService, previousPolicyRefs } from '../_shared/xserviceIdentity.ts';
 import { externalPrice } from '../_shared/transferPrice.ts';
 import { z } from 'npm:zod@3';
 
@@ -17,6 +17,9 @@ Deno.serve(async (req) => {
   const supabase = createClient(supabaseUrl, serviceKey);
 
   try {
+    if (!await mayUseXService(supabase, req, serviceKey)) return new Response(JSON.stringify({ error: 'غير مسموح' }), {
+      status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
     const parsed = z.object({ policy_id: z.string().uuid() }).safeParse(await req.json());
     if (!parsed.success) return new Response(JSON.stringify({ error: parsed.error.flatten() }), {
       status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },

@@ -88,3 +88,14 @@ export async function previousPolicyRefs(client: any, policy: { transferred_from
   const identity = (await loadXServiceIdentities(client, [previous])).get(previous);
   return { previous_external_ref: previous, previous_xservice_policy_id: identity?.id ?? null };
 }
+
+/** Only our own functions (service key) and signed-in active users may change anything on X. */
+export async function mayUseXService(client: any, req: Request, serviceKey: string): Promise<boolean> {
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  if (!token) return false;
+  if (token === serviceKey) return true;
+  const { data } = await client.auth.getUser(token);
+  if (!data?.user) return false;
+  const { data: profile } = await client.from('profiles').select('status').eq('id', data.user.id).maybeSingle();
+  return profile?.status === 'active';
+}
