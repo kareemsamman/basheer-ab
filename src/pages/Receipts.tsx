@@ -22,6 +22,8 @@ import { Plus, Printer, Pencil, Ban, Search, Receipt, CalendarIcon, X, Link2, Lo
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { buildReceiptPrintHtml, type ReceiptPrintData, type CompanySettings } from "@/lib/receiptPrintBuilder";
+import { autoPrintPaymentReceipt } from "@/lib/autoPrintReceipt";
+import { combinablePaymentIds } from "@/lib/receiptPayments";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import { jsPDF } from "jspdf";
@@ -740,7 +742,7 @@ export default function Receipts() {
   const [sourceFilter, setSourceFilter] = useState<"all" | "manual" | "auto">("all");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkLoading, setBulkLoading] = useState<string | null>(null); // 'zip' | 'invoice' | null
+  const [bulkLoading, setBulkLoading] = useState<string | null>(null); // 'zip' | 'invoice' | 'combined' | null
 
   // Form state
   const [formType, setFormType] = useState<"payment" | "accident_fee">("payment");
@@ -847,6 +849,18 @@ export default function Receipts() {
       if (!printWindow) { toast.error("חלון הודפס נחסם"); return; }
       printWindow.document.write(html);
       printWindow.document.close();
+    } finally {
+      setBulkLoading(null);
+    }
+  };
+
+  // Several receipts of one client printed as one document; the receipts themselves do not change
+  const combinedPaymentIds = combinablePaymentIds(allFilteredReceipts.filter(r => selectedIds.has(r.id)));
+  const handleCombinedReceipt = async () => {
+    if (!combinedPaymentIds) return;
+    setBulkLoading("combined");
+    try {
+      await autoPrintPaymentReceipt(combinedPaymentIds);
     } finally {
       setBulkLoading(null);
     }
@@ -1347,6 +1361,18 @@ export default function Receipts() {
               {bulkLoading === "zip" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               הורד PDF
             </Button>
+            {selectedIds.size > 1 && (
+              <Button
+                size="sm"
+                className="gap-2"
+                onClick={handleCombinedReceipt}
+                disabled={!!bulkLoading || !combinedPaymentIds}
+                title={combinedPaymentIds ? undefined : "יש לבחור לפחות שתי קבלות אוטומטיות של אותו לקוח"}
+              >
+                {bulkLoading === "combined" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+                קבלה אחת לכולן
+              </Button>
+            )}
             {selectedIds.size > 0 && (
               <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())} className="gap-1 text-xs">
                 <X className="h-3 w-3" />

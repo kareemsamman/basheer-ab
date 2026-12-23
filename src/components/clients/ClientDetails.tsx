@@ -97,6 +97,7 @@ import { useClientAccidentInfo } from '@/hooks/useClientAccidentInfo';
 import { cn } from '@/lib/utils';
 import { getInsuranceTypeLabel, PACKAGE_ADDON_TYPES_BY_MAIN, type PolicyTypeParent } from '@/lib/insuranceTypes';
 import { ChequeImageGallery } from '@/components/shared/ChequeImageGallery';
+import { autoPrintPaymentReceipt } from '@/lib/autoPrintReceipt';
 import { groupChequesByReceipt, getChequeState, summarizeChequeStates, type ChequeReceiptGroup } from '@/lib/chequeReceiptGroups';
 import { useBranches } from '@/hooks/useBranches';
 import { useAuth } from '@/hooks/useAuth';
@@ -1048,6 +1049,16 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
   };
 
 
+  // One receipt for all the cheques received on a day, however many times they were entered
+  const handlePrintChequeGroup = async (group: ChequeReceiptGroup<PaymentRecord>) => {
+    setGeneratingReceipt(group.id);
+    try {
+      await autoPrintPaymentReceipt(selectReceiptPayments(group.payments).map(p => p.id));
+    } finally {
+      setGeneratingReceipt(null);
+    }
+  };
+
   const getPolicyStatus = (policy: PolicyRecord) => {
     if (policy.cancelled) return { label: 'ملغاة', variant: 'destructive' as const, color: 'text-destructive' };
     if (policy.transferred) return { label: 'محولة', variant: 'warning' as const, color: 'text-amber-600' };
@@ -1315,9 +1326,24 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
             />
           </TableCell>
           <TableCell>
-            <Button variant="ghost" size="icon" className="h-8 w-8" title={isExpanded ? 'إخفاء الشيكات' : 'عرض الشيكات'}>
-              <ChevronDown className={cn('h-4 w-4 transition-transform', isExpanded && 'rotate-180')} />
-            </Button>
+            <div className="flex items-center gap-1">
+              {selectReceiptPayments(group.payments).length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1"
+                  title="إيصال واحد لكل شيكات هذا السطر"
+                  disabled={generatingReceipt === group.id}
+                  onClick={(e) => { e.stopPropagation(); handlePrintChequeGroup(group); }}
+                >
+                  {generatingReceipt === group.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Receipt className="h-4 w-4" />}
+                  إيصال واحد
+                </Button>
+              )}
+              <Button variant="ghost" size="icon" className="h-8 w-8" title={isExpanded ? 'إخفاء الشيكات' : 'عرض الشيكات'}>
+                <ChevronDown className={cn('h-4 w-4 transition-transform', isExpanded && 'rotate-180')} />
+              </Button>
+            </div>
           </TableCell>
         </TableRow>
         {isExpanded && (

@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.88.0";
-import { issueMissingReceipts, NO_RECEIPT_ERROR } from "../_shared/receiptIssue.ts";
+import { formatReceiptNumbers, issueMissingReceipts, NO_RECEIPT_ERROR } from "../_shared/receiptIssue.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -127,16 +127,6 @@ function buildSubjectText(payments: any[], packagePolicies: any[]): string {
   return carNumbers.size > 0 ? `${description} / רכב ${[...carNumbers].join(', ')}` : description;
 }
 
-/** "12" for one stored receipt number, "12–15" for several, null when none is stored */
-function formatReceiptNumbers(numbers: number[]): string | null {
-  const stored = numbers.filter((n) => n != null);
-  if (stored.length === 0) return null;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const min = Math.min(...stored);
-  const max = Math.max(...stored);
-  return min === max ? pad(min) : `${pad(min)}–${pad(max)}`;
-}
-
 /** Names of the employees who recorded the payments, in payment order */
 function joinReceiverNames(payments: any[], profiles: any[]): string {
   const names = payments
@@ -170,7 +160,8 @@ function buildBulkReceiptHtml(
   receivedBy: string,
   logoUrl: string,
   companySettings: { company_email?: string; company_phone_links?: PhoneLink[]; company_location?: string },
-  issueDate: string | null = null
+  issueDate: string | null = null,
+  lastIssueDate: string | null = null
 ): string {
   const receivedDay = issueDate || getReceivedDay(payments);
   // Without a stored receipt number this is only a payment confirmation
@@ -418,6 +409,19 @@ function buildBulkReceiptHtml(
       .total-row { justify-content: center; }
       .signature-section { flex-direction: column; align-items: center; gap: 20px; }
     }
+    /* Last, so it wins over the screen rules above: a year of cheques fits one A4 page */
+    @media print {
+      body { padding: 0; background: white; }
+      .header { flex-direction: row; padding: 12px 24px; }
+      .receipt-meta, .client-row { flex-direction: row; padding: 8px 24px; }
+      .subject-bar { padding: 8px 24px; ${payments.length > 8 ? 'font-size: 12px;' : ''} }
+      .table-section { padding: 12px 24px; }
+      th, td { padding: ${payments.length > 8 ? '4px 8px' : '8px 12px'}; }
+      tr, .total-row, .signature-section { page-break-inside: avoid; }
+      .total-row { padding: 8px 24px; }
+      .signature-section { flex-direction: row; padding: 12px 24px; margin-top: 0; }
+      .footer { padding: 8px 24px; }
+    }
   </style>
 </head>
 <body>
@@ -449,7 +453,7 @@ function buildBulkReceiptHtml(
 
       <div class="client-row">
         <div><span>לכבוד: </span><span class="client-name">${client?.full_name || '-'}</span>${client?.id_number ? ` (ת.ז. ${client.id_number})` : ''}</div>
-        <div>תאריך: ${formatDate(receivedDay)}</div>
+        <div>תאריך: ${formatDate(receivedDay)}${lastIssueDate && lastIssueDate !== receivedDay ? `–${formatDate(lastIssueDate)}` : ''}</div>
       </div>
 
       <div class="subject-bar">
@@ -606,6 +610,15 @@ serve(async (req) => {
       );
     }
 
+    // One document is made out to one client
+    const clientIds = new Set(payments.map((p: any) => (p.policy?.client?.[0] || p.policy?.client)?.id));
+    if (clientIds.size > 1) {
+      return new Response(
+        JSON.stringify({ error: "لا يمكن جمع دفعات أكثر من عميل في קבלה واحدة" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     // A refused payment (e.g. a returned cheque) was never received
     const receivedPayments = payments.filter((p: any) => !p.refused);
 
@@ -636,17 +649,18 @@ serve(async (req) => {
     }
 
     let docReceipts = (requestedReceipts || []).filter((r: any) => !r.cancelled_at);
-    const docNumbers = [...new Set(docReceipts.map((r: any) => r.receipt_number))];
-    // A receipt is printed whole: every live line sharing its number
-    if (docNumbers.length === 1 && docReceipts.every((r: any) => !r.legacy_numbering)) {
+    const wholeNumbers = [...new Set(docReceipts.filter((r: any) => !r.legacy_numbering).map((r: any) => r.receipt_number))];
+    // Each receipt is printed whole: every live line sharing its number
+    if (wholeNumbers.length > 0) {
       const { data: allLines, error: linesError } = await supabase
         .from("receipts")
         .select(RECEIPT_SELECT)
-        .eq("receipt_number", docNumbers[0])
+        .in("receipt_number", wholeNumbers)
+        .eq("legacy_numbering", false)
         .is("cancelled_at", null)
         .not("payment_id", "is", null);
       if (linesError) throw linesError;
-      if (allLines?.length) docReceipts = allLines;
+      if (allLines?.length) docReceipts = [...docReceipts.filter((r: any) => r.legacy_numbering), ...allLines];
     }
 
     let paymentsFinal: any[];
@@ -711,8 +725,10 @@ serve(async (req) => {
     if (!receiptNumber) {
       return new Response(JSON.stringify({ error: NO_RECEIPT_ERROR }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
-    // The receipt's date is the day it was issued
-    const issueDate = docReceipts.map((r: any) => r.issue_date).filter(Boolean).sort()[0] || null;
+    // The receipt's date is the day it was issued; receipts of several days print the first and the last
+    const issueDates = docReceipts.map((r: any) => r.issue_date).filter(Boolean).sort();
+    const issueDate = issueDates[0] || null;
+    const lastIssueDate = issueDates[issueDates.length - 1] || null;
 
     // The employees who recorded the payments are the ones who received them
     const adminIds = [...new Set(paymentsFinal.map((p: any) => p.created_by_admin_id).filter(Boolean))];
@@ -736,7 +752,8 @@ serve(async (req) => {
       receivedBy,
       logoUrl,
       companySettings,
-      issueDate
+      issueDate,
+      lastIssueDate
     );
 
     if (!bunnyApiKey || !bunnyStorageZone) {
