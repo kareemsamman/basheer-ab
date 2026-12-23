@@ -7,6 +7,9 @@ const corsHeaders = {
 };
 
 const BATCH_SIZE = 200;
+const REPORT_PAGE_SIZE = 500;
+const ID_CHUNK_SIZE = 100;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const escapeXml = (value: string) =>
   value
@@ -38,6 +41,13 @@ function getDisplayLabel(parent: string, child: string | null): string {
 }
 
 interface SendRemindersRequest {
+  // The renewals page filters, so the SMS goes to exactly the clients it lists
+  start_date?: string;
+  end_date?: string;
+  policy_type?: string | null;
+  created_by?: string | null;
+  search?: string | null;
+  // Older open tabs send these instead of a date range
   month?: string;
   days_remaining?: number;
   // Batch continuation fields
@@ -75,22 +85,27 @@ serve(async (req) => {
       );
     }
 
-    const { data: roleData } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', user.id)
-      .eq('role', 'admin')
+    // Any active employee may send reminders, same rule as send-sms
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('status')
+      .eq('id', user.id)
       .single();
 
-    if (!roleData) {
+    if (!profile || profile.status !== 'active') {
       return new Response(
-        JSON.stringify({ error: "Admin access required" }),
+        JSON.stringify({ error: "المستخدم غير مفعّل" }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
     const body: SendRemindersRequest = await req.json();
     const {
+      start_date,
+      end_date,
+      policy_type,
+      created_by,
+      search,
       month,
       days_remaining = 30,
       continuation_policy_ids,
@@ -101,7 +116,7 @@ serve(async (req) => {
 
     const isContinuation = Array.isArray(continuation_policy_ids) && continuation_policy_ids.length > 0;
 
-    console.log(`[send-renewal-reminders] ${isContinuation ? 'Continuation' : 'Initial'} call. days_remaining: ${days_remaining}, continuation IDs: ${continuation_policy_ids?.length || 0}`);
+    console.log(`[send-renewal-reminders] ${isContinuation ? 'Continuation' : 'Initial'} call. range: ${start_date || month || `${days_remaining} days`} - ${end_date || ''}, continuation IDs: ${continuation_policy_ids?.length || 0}`);
 
     // Get SMS settings
     const { data: smsSettings, error: smsError } = await supabase
@@ -126,16 +141,26 @@ serve(async (req) => {
     cooldownDate.setDate(today.getDate() - cooldownDays);
 
     let policyIdsToProcess: string[];
+    let initialSkipped = 0;
 
     if (isContinuation) {
       // Continuation: use provided IDs directly
       policyIdsToProcess = continuation_policy_ids!;
     } else {
-      // Initial call: fetch all matching policies and filter by cooldown
+      // Initial call: take the clients the renewals page lists, then filter by cooldown
       let startDate: string;
       let endDate: string;
 
-      if (month) {
+      if (start_date || end_date) {
+        if (!ISO_DATE.test(start_date || '') || !ISO_DATE.test(end_date || '')) {
+          return new Response(
+            JSON.stringify({ error: "نطاق التاريخ غير صالح" }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+        startDate = start_date!;
+        endDate = end_date!;
+      } else if (month) {
         // Use the selected month range (e.g. "2026-03" → 2026-03-01 to 2026-03-31)
         const [y, m] = month.split('-').map(Number);
         startDate = `${y}-${String(m).padStart(2, '0')}-01`;
@@ -148,66 +173,51 @@ serve(async (req) => {
         endDate = targetDate.toISOString().split('T')[0];
       }
 
-      const { data: policies, error: policiesError } = await supabase
-        .from('policies')
-        .select('id, end_date, client_id')
-        .is('deleted_at', null)
-        .or('cancelled.is.null,cancelled.eq.false')
-        .or('transferred.is.null,transferred.eq.false')
-        .gte('end_date', startDate)
-        .lte('end_date', endDate);
+      // report_renewals is what the page shows: it applies the same filters and
+      // already leaves out renewed policies. One row per client.
+      const listedPolicyIds: string[] = [];
+      for (let page = 1; ; page++) {
+        const { data: rows, error: reportError } = await supabase.rpc('report_renewals', {
+          p_start_date: startDate,
+          p_end_date: endDate,
+          p_policy_type: policy_type || null,
+          p_created_by: created_by || null,
+          p_search: search || null,
+          p_page_size: REPORT_PAGE_SIZE,
+          p_page: page,
+        });
+        if (reportError) {
+          console.error('[send-renewal-reminders] Error fetching renewals:', reportError);
+          throw reportError;
+        }
+        for (const row of rows || []) listedPolicyIds.push(...(row.policy_ids || []));
+        if (!rows || rows.length < REPORT_PAGE_SIZE) break;
+      }
+      // A client can move between pages while we read them
+      const allPolicyIds = [...new Set(listedPolicyIds)];
 
-      if (policiesError) {
-        console.error('[send-renewal-reminders] Error fetching policies:', policiesError);
-        throw policiesError;
+      console.log(`[send-renewal-reminders] Found ${allPolicyIds.length} policies ending ${startDate} - ${endDate}`);
+
+      // Cooldown. Read in chunks (ids go in the URL) and stop on error: without
+      // this data clients who were just reminded would get a second SMS.
+      const recentlyReminded = new Set<string>();
+      for (let i = 0; i < allPolicyIds.length; i += ID_CHUNK_SIZE) {
+        const { data: tracking, error: trackingError } = await supabase
+          .from('policy_renewal_tracking')
+          .select('policy_id')
+          .in('policy_id', allPolicyIds.slice(i, i + ID_CHUNK_SIZE))
+          .gt('reminder_sent_at', cooldownDate.toISOString());
+        if (trackingError) {
+          console.error('[send-renewal-reminders] Error reading reminder history:', trackingError);
+          throw trackingError;
+        }
+        for (const t of tracking || []) recentlyReminded.add(t.policy_id);
       }
 
-      console.log(`[send-renewal-reminders] Found ${policies?.length || 0} policies expiring within ${days_remaining} days`);
-
-      // Check cooldown for all policies
-      const allPolicyIds = policies?.map(p => p.id) || [];
-      const { data: existingTracking } = await supabase
-        .from('policy_renewal_tracking')
-        .select('policy_id, reminder_sent_at')
-        .in('policy_id', allPolicyIds);
-
-      const trackingMap = new Map(existingTracking?.map(t => [t.policy_id, t.reminder_sent_at]) || []);
-
-      // Filter: only policies that pass cooldown and have a client
-      const filteredIds: string[] = [];
-      let initialSkipped = 0;
-
-      for (const policy of policies || []) {
-        const lastSent = trackingMap.get(policy.id);
-        if (lastSent && new Date(lastSent) > cooldownDate) {
-          initialSkipped++;
-          continue;
-        }
-        if (!policy.client_id) {
-          initialSkipped++;
-          continue;
-        }
-        filteredIds.push(policy.id);
-      }
-
-      policyIdsToProcess = filteredIds;
-
-      // Exclude policies already renewed (client has a newer policy within the renewal
-      // window) so we never send a "please renew" SMS to a client who already renewed.
-      if (policyIdsToProcess.length > 0) {
-        const { data: renewedRows } = await supabase.rpc('get_renewed_policy_ids', { p_policy_ids: policyIdsToProcess });
-        const renewedSet = new Set((renewedRows || []).map((r: any) => r.policy_id));
-        const beforeCount = policyIdsToProcess.length;
-        policyIdsToProcess = policyIdsToProcess.filter((id) => !renewedSet.has(id));
-        const renewedExcluded = beforeCount - policyIdsToProcess.length;
-        if (renewedExcluded > 0) {
-          console.log(`[send-renewal-reminders] Excluded ${renewedExcluded} already-renewed policies`);
-        }
-      }
-
-      // Add initial skipped to running count
+      policyIdsToProcess = allPolicyIds.filter((id) => !recentlyReminded.has(id));
+      initialSkipped = allPolicyIds.length - policyIdsToProcess.length;
       if (initialSkipped > 0) {
-        console.log(`[send-renewal-reminders] Skipped ${initialSkipped} policies (cooldown/no client)`);
+        console.log(`[send-renewal-reminders] Skipped ${initialSkipped} policies (cooldown)`);
       }
     }
 
@@ -222,7 +232,7 @@ serve(async (req) => {
         JSON.stringify({
           success: true,
           sent_count: running_sent_count,
-          skipped_count: running_skipped_count,
+          skipped_count: running_skipped_count + initialSkipped,
           error_count: running_error_count,
           remaining: 0,
         }),
@@ -354,7 +364,7 @@ serve(async (req) => {
     }
 
     const totalSent = running_sent_count + batchSent;
-    const totalSkipped = running_skipped_count + batchSkipped;
+    const totalSkipped = running_skipped_count + initialSkipped + batchSkipped;
     const totalErrors = running_error_count + batchErrors;
 
     console.log(`[send-renewal-reminders] Batch done. Sent: ${batchSent}, Skipped: ${batchSkipped}, Errors: ${batchErrors}. Totals so far: ${totalSent}/${totalSkipped}/${totalErrors}. Remaining: ${remainingIds.length}`);
@@ -369,8 +379,6 @@ serve(async (req) => {
           'Authorization': authHeader,
         },
         body: JSON.stringify({
-          month,
-          days_remaining,
           continuation_policy_ids: remainingIds,
           running_sent_count: totalSent,
           running_skipped_count: totalSkipped,
