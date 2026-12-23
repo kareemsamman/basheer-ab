@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { syncXService } from "@/lib/xserviceSync";
 import { transferDb } from "@/lib/transferDb";
 import { isEmptiedByTransfer, transferFileProfit } from "@/lib/transferAdjustment";
 import { Loader2, Save, X, Shield, Car, Truck, FileCheck, Scale, Package, Calculator, User, Plus, Check, Phone, Calendar } from "lucide-react";
@@ -683,15 +684,9 @@ export function PackagePolicyEditModal({
 
       // Fire X-Service update sync in background (fire-and-forget)
       for (const pid of xserviceUpdateIds) {
-        supabase.functions
-          .invoke("notify-xservice-change", { body: { action: "update", policy_id: pid } })
-          .then(({ data, error }) => {
-            if (error || data?.success === false) {
-              console.error("X-Service date update failed:", error || data?.error);
-              toast({ title: "تم حفظ CRM فقط", description: "لم تتحدث فاتورة X-Service؛ راجع حالة المزامنة", variant: "destructive" });
-            }
-          })
-          .catch(console.error);
+        syncXService("update", pid).then(syncError => {
+          if (syncError) toast({ title: "تم الحفظ هنا فقط، ولم تتحدث أكس", description: syncError, variant: "destructive" });
+        });
       }
 
       toast({ title: "تم الحفظ", description: "تم تحديث جميع وثائق الباقة بنجاح" });

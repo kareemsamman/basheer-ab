@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { loadXServiceIdentities } from '../_shared/xserviceIdentity.ts';
+import { loadXServiceIdentities, previousPolicyRefs } from '../_shared/xserviceIdentity.ts';
 import { externalPrice } from '../_shared/transferPrice.ts';
 import { z } from 'npm:zod@3';
 
@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
         id, policy_type_parent, policy_number, start_date, end_date,
         insurance_price, payed_for_company, notes, car_id, client_id,
         road_service_id, accident_fee_service_id, branch_id,
-        transfer_fee_only, transferred_from_policy_id
+        transfer_fee_only, transferred_from_policy_id, cancelled
       `)
       .eq("id", policy_id)
       .single();
@@ -99,6 +99,12 @@ Deno.serve(async (req) => {
       });
       return new Response(await result.text(), {
         status: result.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (policy.cancelled) {
+      return new Response(JSON.stringify({ skipped: true, reason: "policy is cancelled" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
@@ -160,6 +166,8 @@ Deno.serve(async (req) => {
         color: car?.color || "",
       },
       policy: {
+        external_ref: policy.id,
+        ...(await previousPolicyRefs(supabase, policy)),
         service_type: serviceType,
         service_id: policy.road_service_id || policy.accident_fee_service_id || null,
         service_name: serviceName,
@@ -247,7 +255,7 @@ async function logSync(
       status,
       xservice_policy_id: xservicePolicyId,
       error_message: errorMessage,
-      request_payload: requestPayload,
+      request_payload: { ...requestPayload, api_key: undefined },
       response_payload: responsePayload,
     });
   } catch (e) {

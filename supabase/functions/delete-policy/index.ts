@@ -115,7 +115,7 @@ serve(async (req) => {
     // ── Notify X-Service about deletions (before we delete data) ──
     try {
       // Fetch policy + client + car info for service-type policies
-      const { data: servicePoliciesToNotify } = await supabase
+      const { data: servicePoliciesToNotify, error: serviceError } = await supabase
         .from('policies')
         .select(`
           id, policy_type_parent, policy_number, start_date, end_date,
@@ -125,6 +125,8 @@ serve(async (req) => {
         `)
         .in('id', allPolicyIds)
         .in('policy_type_parent', ['ROAD_SERVICE', 'ACCIDENT_FEE_EXEMPTION']);
+
+      if (serviceError) throw serviceError;
 
       if (servicePoliciesToNotify && servicePoliciesToNotify.length > 0) {
         const batchPayload = servicePoliciesToNotify.map((p: any) => ({
@@ -153,21 +155,31 @@ serve(async (req) => {
           },
         }));
 
-        // Fire-and-forget: don't block deletion if X-Service notification fails
-        fetch(`${supabaseUrl}/functions/v1/notify-xservice-change`, {
+        // Wait for X. The link between the two systems is deleted with the policy, so a
+        // failure here could never be repaired later and the agent would keep paying for it.
+        const notifyResponse = await fetch(`${supabaseUrl}/functions/v1/notify-xservice-change`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${supabaseKey}`,
           },
           body: JSON.stringify({ action: 'delete', policies: batchPayload }),
-        }).catch(err => console.error('X-Service delete notification failed:', err));
-
-        console.log(`Notified X-Service about ${batchPayload.length} service policies being deleted`);
+        });
+        const notifyResult = await notifyResponse.json().catch(() => null);
+        if (!notifyResponse.ok || (!notifyResult?.skipped && notifyResult?.success !== true)) {
+          const reason = notifyResult?.results?.find((r: any) => !r.ok)?.error;
+          throw new Error(typeof reason === 'string' ? reason : `HTTP ${notifyResponse.status}`);
+        }
+        console.log(`X-Service confirmed deletion of ${batchPayload.length} service policies`);
       }
     } catch (notifyErr) {
-      console.error('Error preparing X-Service delete notification:', notifyErr);
-      // Don't block deletion
+      console.error('X-Service delete failed, nothing was deleted here:', notifyErr);
+      return new Response(JSON.stringify({
+        error: `لم يتم الحذف: تعذّر حذف البوليصة من أكس (${notifyErr instanceof Error ? notifyErr.message : 'خطأ غير معروف'}). حاول مرة أخرى.`,
+      }), {
+        status: 409,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // Delete related data in correct order to avoid FK constraints

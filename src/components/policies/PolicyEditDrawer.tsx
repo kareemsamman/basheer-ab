@@ -12,6 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { syncXService } from "@/lib/xserviceSync";
 import { transferDb } from "@/lib/transferDb";
 import { isEmptiedByTransfer, transferFileProfit } from "@/lib/transferAdjustment";
 import { Loader2, Save, X } from "lucide-react";
@@ -407,13 +408,8 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
         packagePolicies.filter(p => serviceTypes.includes(p.policy_type_parent)).forEach(p => serviceIds.add(p.id));
       }
       for (const serviceId of serviceIds) {
-        supabase.functions.invoke('notify-xservice-change', {
-          body: { action: 'update', policy_id: serviceId },
-        }).then(({ data, error: xErr }) => {
-          if (xErr || data?.success === false) {
-            console.error('[PolicyEditDrawer] X-Service update sync error:', xErr || data?.error);
-            toast({ title: "تم حفظ CRM فقط", description: "لم تتحدث فاتورة X-Service؛ راجع حالة المزامنة", variant: "destructive" });
-          }
+        syncXService('update', serviceId).then(syncError => {
+          if (syncError) toast({ title: "تم الحفظ هنا فقط، ولم تتحدث أكس", description: syncError, variant: "destructive" });
         });
       }
 

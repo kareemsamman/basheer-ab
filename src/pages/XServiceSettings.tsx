@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DeleteConfirmDialog } from "@/components/shared/DeleteConfirmDialog";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { syncXService, type XServiceAction } from "@/lib/xserviceSync";
 import { Save, TestTube, Trash2, RefreshCw, Loader2, CheckCircle, XCircle, Clock, Upload } from "lucide-react";
 import { format } from "date-fns";
 import { ar } from "date-fns/locale";
@@ -219,11 +220,16 @@ export default function XServiceSettings() {
 
   const handleRetry = async (logEntry: SyncLogEntry) => {
     toast({ title: "جاري إعادة المحاولة..." });
-    const { data, error } = await supabase.functions.invoke("sync-to-xservice", {
-      body: { policy_id: logEntry.policy_id },
-    });
-    if (error || data?.success === false) {
-      toast({ title: "فشل", description: data?.error || "لم يتم تحديث فاتورة X-Service؛ راجع سجل المزامنة", variant: "destructive" });
+    // Repeat what failed: retrying a failed cancellation must cancel, not update.
+    const { data: entry } = await supabase
+      .from("xservice_sync_log").select("request_payload").eq("id", logEntry.id).maybeSingle();
+    const request = (entry?.request_payload ?? {}) as { action?: string; transfer_to_car?: Record<string, unknown> };
+    const action: XServiceAction = request.action === "cancel" || request.action === "transfer" || request.action === "update"
+      ? request.action : "create";
+    const syncError = await syncXService(action, logEntry.policy_id,
+      action === "transfer" && request.transfer_to_car ? { transfer_to_car: request.transfer_to_car } : {});
+    if (syncError) {
+      toast({ title: "فشل", description: syncError, variant: "destructive" });
       fetchLogs();
     } else {
       toast({ title: "تم إرسال طلب إعادة المزامنة" });

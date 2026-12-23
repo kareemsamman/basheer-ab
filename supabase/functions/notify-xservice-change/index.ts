@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { loadXServiceIdentities, readXServicePolicy, remoteDatesMatch, xserviceFunctionUrl } from '../_shared/xserviceIdentity.ts';
+import { findXServiceByRef, loadXServiceIdentities, readXServicePolicy, remoteDatesMatch, xserviceFunctionUrl, xserviceNumber } from '../_shared/xserviceIdentity.ts';
 import { externalPrice } from '../_shared/transferPrice.ts';
 import { z } from 'npm:zod@3';
 
@@ -10,9 +10,10 @@ const BodySchema = z.object({
   policy_id: z.string().uuid().optional(),
   transfer_to_car: z.object({ car_number: z.string().min(1) }).passthrough().optional(),
   policies: z.array(z.object({ policy_id: z.string().uuid(), action: ActionSchema.optional(),
-    client: z.object({ id_number: z.string().min(1) }).passthrough(),
-    car: z.object({ car_number: z.string().min(1) }).passthrough(),
-    policy_details: z.object({ service_type: z.string().min(1), start_date: z.string().min(10) }).passthrough(),
+    // X finds the invoice by its id, so an incomplete client or car must not reject the whole batch.
+    client: z.object({}).passthrough(),
+    car: z.object({}).passthrough(),
+    policy_details: z.object({}).passthrough(),
   })).min(1).max(500).optional(),
 }).refine(body => Boolean(body.policy_id || body.policies), 'policy_id or policies required');
 
@@ -86,18 +87,23 @@ Deno.serve(async (req) => {
     if (policies && Array.isArray(policies)) {
       const results = [];
       for (const p of policies) {
-        const identity = identities.get(p.policy_id);
+        const identity = identities.get(p.policy_id) ?? await findXServiceByRef(settings.api_url, settings.api_key, p.policy_id);
         if (!identity) {
-          results.push({ policy_id: p.policy_id, ok: false, error: 'No linked X-Service invoice; refusing ambiguous match' });
+          // Never reached X, so there is nothing to change there.
+          results.push({ policy_id: p.policy_id, ok: true, skipped: true });
           continue;
         }
-        const remote = identity.number ? null : await readXServicePolicy(settings.api_url, identity);
         const payload = {
           api_key: settings.api_key,
           action: p.action || action,
           customer: p.client,
           car: p.car,
-          policy: { ...p.policy_details, policy_number: identity.number || remote?.number },
+          policy: {
+            ...p.policy_details,
+            external_ref: p.policy_id,
+            xservice_policy_id: identity.id,
+            policy_number: await xserviceNumber(settings.api_url, identity),
+          },
         };
 
         try {
@@ -109,7 +115,7 @@ Deno.serve(async (req) => {
           const respBody = await resp.json().catch(() => null);
           const ok = resp.ok && respBody?.success === true && respBody?.policy_id === identity.id;
           await logSync(supabase, p.policy_id, ok ? "success" : "failed", action, ok ? null : respBody?.error || 'X-Service invoice identity mismatch', payload, respBody);
-          results.push({ policy_id: p.policy_id, ok });
+          results.push({ policy_id: p.policy_id, ok, error: ok ? null : respBody?.error || `HTTP ${resp.status}` });
         } catch (err) {
           await logSync(supabase, p.policy_id, "failed", action, String(err), payload, null);
           results.push({ policy_id: p.policy_id, ok: false, error: String(err) });
@@ -156,13 +162,23 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const identity = identities.get(policy_id);
+    const identity = identities.get(policy_id) ?? await findXServiceByRef(settings.api_url, settings.api_key, policy_id);
     if (!identity) {
-      return new Response(JSON.stringify({ success: false, error: 'لا توجد فاتورة X-Service مرتبطة؛ لم يتم تعديل أي فاتورة أخرى' }), {
-        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      if (action !== 'update') {
+        return new Response(JSON.stringify({ success: true, skipped: true, reason: 'not on X-Service' }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      // Edited before it ever reached X (the first sync failed): send it now as a new policy.
+      const created = await fetch(`${supabaseUrl}/functions/v1/sync-to-xservice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
+        body: JSON.stringify({ policy_id }),
+      });
+      return new Response(await created.text(), {
+        status: created.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
-    const remoteBefore = await readXServicePolicy(settings.api_url, identity);
 
     // Fetch client
     const { data: client } = await supabase
@@ -223,7 +239,9 @@ Deno.serve(async (req) => {
         service_type: serviceType,
         service_id: policy.road_service_id || policy.accident_fee_service_id || null,
         service_name: serviceName,
-        policy_number: identity.number || remoteBefore.number,
+        external_ref: policy.id,
+        xservice_policy_id: identity.id,
+        policy_number: await xserviceNumber(settings.api_url, identity),
         start_date: policy.start_date,
         end_date: policy.end_date,
         // For "update" send the customer selling price (matches sync-to-xservice
@@ -252,7 +270,9 @@ Deno.serve(async (req) => {
     let success = response.ok && responseBody?.success === true && responseBody?.policy_id === identity.id;
     let syncError = success ? null : responseBody?.error || 'X-Service invoice identity mismatch';
     if (success && action === 'update') {
-      const remoteAfter = await readXServicePolicy(settings.api_url, identity);
+      const remoteAfter = responseBody?.start_date && responseBody?.end_date
+        ? { id: responseBody.policy_id, start_date: responseBody.start_date, end_date: responseBody.end_date }
+        : await readXServicePolicy(settings.api_url, identity);
       if (!remoteDatesMatch(remoteAfter, identity, policy)) {
         success = false;
         syncError = 'تم حفظ تواريخ CRM لكن X-Service لم يطبقها على الفاتورة الأصلية؛ يجب إصلاح تحديث تاريخ البداية في X-Service';

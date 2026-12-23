@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { syncXService } from "@/lib/xserviceSync";
 import { 
   Loader2, 
   ArrowLeftRight, 
@@ -370,44 +371,22 @@ export function TransferPolicyModal({
       await new Promise(resolve => setTimeout(resolve, 800));
 
       for (const origPolicy of servicePoliciesToSync) {
-          try {
-            const { data: notifyData, error: notifyError } = await supabase.functions.invoke("notify-xservice-change", {
-              body: {
-                action: "transfer",
-                policy_id: origPolicy.id,
-                transfer_to_car: {
-                  car_number: selectedCar2?.car_number || "",
-                  manufacturer: selectedCar2?.manufacturer_name || "",
-                  model: selectedCar2?.model || "",
-                  year: selectedCar2?.year || null,
-                },
-              },
-            });
-            if (notifyError || notifyData?.success === false) {
-              console.error("X-Service transfer notification failed:", notifyError || notifyData);
-            }
-          } catch (e) {
-            console.error("X-Service transfer notification error:", e);
-          }
+          const label = POLICY_TYPE_LABELS[origPolicy.policy_type_parent] || origPolicy.policy_type_parent;
+          const closeError = await syncXService("transfer", origPolicy.id, {
+            transfer_to_car: {
+              car_number: selectedCar2?.car_number || "",
+              manufacturer: selectedCar2?.manufacturer_name || "",
+              model: selectedCar2?.model || "",
+              year: selectedCar2?.year || null,
+            },
+          });
+          if (closeError) xServiceSyncFailures.push(`${label} (إغلاق القديمة): ${closeError}`);
 
           // Also create the NEW transferred policy on X-Service CRM
           const newPolicyIdForSync = policyIdMap.get(origPolicy.id);
           if (newPolicyIdForSync) {
-            try {
-              const { data: syncData, error: syncError } = await supabase.functions.invoke("sync-to-xservice", {
-                body: { policy_id: newPolicyIdForSync },
-              });
-              if (syncError || syncData?.error || syncData?.success === false) {
-                const label = POLICY_TYPE_LABELS[origPolicy.policy_type_parent] || origPolicy.policy_type_parent;
-                const message = syncError?.message || syncData?.error || "فشل غير معروف";
-                xServiceSyncFailures.push(`${label}: ${message}`);
-                console.error("X-Service sync (new policy) failed:", syncError || syncData);
-              }
-            } catch (e) {
-              const label = POLICY_TYPE_LABELS[origPolicy.policy_type_parent] || origPolicy.policy_type_parent;
-              xServiceSyncFailures.push(`${label}: ${String(e)}`);
-              console.error("X-Service sync (new policy) error:", e);
-            }
+            const createError = await syncXService("create", newPolicyIdForSync);
+            if (createError) xServiceSyncFailures.push(`${label}: ${createError}`);
           }
       }
 

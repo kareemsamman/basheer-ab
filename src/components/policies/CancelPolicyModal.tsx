@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { syncXService } from "@/lib/xserviceSync";
 import { Loader2, XCircle, Send, AlertTriangle } from "lucide-react";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { useAuth } from "@/hooks/useAuth";
@@ -203,18 +204,17 @@ export function CancelPolicyModal({
         }
       }
 
-      // Notify X-Service about cancellation (fire-and-forget)
-      try {
-        targetIds.forEach(id => {
-          supabase.functions.invoke("notify-xservice-change", {
-            body: { action: "cancel", policy_id: id },
-          }).catch(err => console.error("X-Service cancel notification failed:", err));
-        });
-      } catch (e) {
-        console.error("X-Service cancel notification error:", e);
-      }
+      // Cancel on X-Service too, and say so when it did not go through
+      const syncErrors = (await Promise.all(targetIds.map(id => syncXService("cancel", id)))).filter(Boolean);
 
       toast({ title: "تم", description: targetIds.length > 1 ? "تم إلغاء الباقة كاملة بنجاح" : "تم إلغاء الوثيقة بنجاح" });
+      if (syncErrors.length > 0) {
+        toast({
+          title: "تم الإلغاء هنا، لكن لم يُلغَ في أكس",
+          description: `${syncErrors[0]} — أعد المحاولة من سجل مزامنة أكس`,
+          variant: "destructive",
+        });
+      }
       onCancelled();
       onOpenChange(false);
       

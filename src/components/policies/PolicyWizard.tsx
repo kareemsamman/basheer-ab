@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { syncXService } from "@/lib/xserviceSync";
 import { Loader2, Save, ArrowRight, ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { calculatePolicyProfit } from "@/lib/pricingCalculator";
@@ -1548,27 +1549,14 @@ export function PolicyWizard({
       const xserviceSyncTypes = ['ROAD_SERVICE', 'ACCIDENT_FEE_EXEMPTION'] as const;
       const mainType = policy.policy_type_parent as string;
 
-      try {
-        // Small delay to ensure all DB writes are committed
-        await new Promise(resolve => setTimeout(resolve, 800));
-
-        if (packageMode) {
-          const syncPolicyIds = Array.from(_packageSyncPolicyIds);
-          if (syncPolicyIds.length > 0) {
-            console.log('[PolicyWizard] X-Service: syncing', syncPolicyIds.length, 'package service policies');
-            for (const pid of syncPolicyIds) {
-              const { error } = await supabase.functions.invoke('sync-to-xservice', { body: { policy_id: pid } });
-              if (error) console.error('[PolicyWizard] X-Service sync error for', pid, error);
-              else console.log('[PolicyWizard] X-Service sync sent for', pid);
-            }
-          }
-        } else if ((xserviceSyncTypes as readonly string[]).includes(mainType)) {
-          const { error } = await supabase.functions.invoke('sync-to-xservice', { body: { policy_id: policyIdToUse } });
-          if (error) console.error('[PolicyWizard] X-Service sync error:', error);
-          else console.log('[PolicyWizard] X-Service sync sent for', policyIdToUse);
-        }
-      } catch (e) {
-        console.error('[PolicyWizard] X-Service sync unexpected error:', e);
+      // Small delay to ensure all DB writes are committed
+      await new Promise(resolve => setTimeout(resolve, 800));
+      const syncPolicyIds = packageMode
+        ? Array.from(_packageSyncPolicyIds)
+        : (xserviceSyncTypes as readonly string[]).includes(mainType) ? [policyIdToUse] : [];
+      for (const pid of syncPolicyIds) {
+        const syncError = await syncXService('create', pid);
+        if (syncError) toast({ title: "حُفظت الوثيقة، لكن لم تصل إلى أكس", description: syncError, variant: "destructive" });
       }
 
       // Show success dialog instead of closing immediately

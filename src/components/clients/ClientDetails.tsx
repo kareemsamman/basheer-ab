@@ -69,6 +69,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { functionErrorMessage } from "@/lib/xserviceSync";
 import { transferChargeTarget } from '@/lib/transferAdjustment';
 import { HOLDS_BALANCE_FILTER, getRenewalTerms, transferDb } from '@/lib/transferDb';
 import { toast } from 'sonner';
@@ -806,18 +807,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
       });
 
       if (response.error) {
-        // Supabase returns a generic message for non-2xx; try to extract the real error from context
-        let msg = response.error.message || 'فشل في حذف الوثيقة';
-        try {
-          const ctx: any = (response.error as any).context;
-          if (ctx?.body) {
-            const parsed = JSON.parse(ctx.body);
-            msg = parsed?.details || parsed?.error || msg;
-          }
-        } catch {
-          // ignore
-        }
-        throw new Error(msg);
+        throw new Error(await functionErrorMessage(response.error, 'فشل في حذف الوثيقة'));
       }
 
       const result = response.data;

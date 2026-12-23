@@ -64,3 +64,27 @@ export async function readXServicePolicy(apiUrl: string, identity: XServiceIdent
   return { id: policy.id as string, number: String(policy.policy_number),
     start_date: policy.start_date as string, end_date: policy.end_date as string };
 }
+
+/** The invoice number X expects from older links. A missing remote invoice is not an error here. */
+export async function xserviceNumber(apiUrl: string, identity: XServiceIdentity): Promise<string | null> {
+  if (identity.number) return identity.number;
+  return await readXServicePolicy(apiUrl, identity).then((remote) => remote.number).catch(() => null);
+}
+
+/** X may hold a policy whose creation reply never reached us. Asks X by our own policy id only. */
+export async function findXServiceByRef(apiUrl: string, apiKey: string, policyId: string): Promise<XServiceIdentity | null> {
+  const response = await fetch(xserviceFunctionUrl(apiUrl, 'ab-get-invoice'), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: apiKey, external_ref: policyId }),
+  }).catch(() => null);
+  const result = response?.ok ? await response.json().catch(() => null) : null;
+  return result?.exists === true && uuidPattern.test(String(result.invoice_id)) ? { id: result.invoice_id, number: null } : null;
+}
+
+/** Links a policy opened by a transfer to its origin, so services already used keep counting. */
+export async function previousPolicyRefs(client: any, policy: { transferred_from_policy_id?: string | null }) {
+  const previous = policy.transferred_from_policy_id;
+  if (!previous) return {};
+  const identity = (await loadXServiceIdentities(client, [previous])).get(previous);
+  return { previous_external_ref: previous, previous_xservice_policy_id: identity?.id ?? null };
+}
