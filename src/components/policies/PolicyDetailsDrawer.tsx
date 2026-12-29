@@ -146,6 +146,8 @@ interface RelatedPolicy {
   insurance_price: number;
   office_commission: number | null;
   profit: number | null;
+  start_date: string;
+  end_date: string;
   road_service_id: string | null;
   accident_fee_service_id: string | null;
   insurance_companies: {
@@ -395,7 +397,7 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
       if (policyData.group_id) {
         const { data: fetchedRelated } = await supabase
           .from("policies")
-          .select("id, policy_type_parent, policy_type_child, insurance_price, office_commission, profit, road_service_id, accident_fee_service_id, insurance_companies(id, name, name_ar), road_services(id, name, name_ar), accident_fee_services(id, name, name_ar)")
+          .select("id, policy_type_parent, policy_type_child, start_date, end_date, insurance_price, office_commission, profit, road_service_id, accident_fee_service_id, insurance_companies(id, name, name_ar), road_services(id, name, name_ar), accident_fee_services(id, name, name_ar)")
           .eq("group_id", policyData.group_id)
           .neq("id", policyId)
           .is("deleted_at", null);
@@ -1299,8 +1301,8 @@ export function PolicyDetailsDrawer({ open, onOpenChange, policyId, onUpdated, o
                             id: rp.id,
                             policy_type_parent: rp.policy_type_parent,
                             policy_type_child: rp.policy_type_child,
-                            start_date: policy.start_date, // Use main policy dates
-                            end_date: policy.end_date,
+                            start_date: rp.start_date,
+                            end_date: rp.end_date,
                             insurance_price: rp.insurance_price,
                             profit: rp.profit,
                             is_under_24: policy.is_under_24,

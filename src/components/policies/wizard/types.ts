@@ -204,6 +204,7 @@ export interface RenewalData {
     policyTypeChild?: string;
     brokerBuyPrice?: number | null;
     companyCost?: number | null; // CIVIL_LIABILITY: last policy's company share
+    originalEndDate?: string; // This component's own end date - it can differ from the main policy's
   }[];
   // Additional drivers
   childrenIds?: string[];

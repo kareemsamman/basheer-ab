@@ -18,6 +18,7 @@ import { isEmptiedByTransfer, transferFileProfit } from "@/lib/transferAdjustmen
 import { Loader2, Save, X } from "lucide-react";
 import { calculatePolicyProfit } from "@/lib/pricingCalculator";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
+import { calculatePolicyEndDate } from "@/lib/policyDates";
 import type { Enums } from "@/integrations/supabase/types";
 
 interface PolicyEditDrawerProps {
@@ -102,7 +103,6 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
   const [brokers, setBrokers] = useState<Broker[]>([]);
   const [packagePolicies, setPackagePolicies] = useState<PackagePolicy[]>([]);
   const [showPackageDateSync, setShowPackageDateSync] = useState(false);
-  const [pendingSave, setPendingSave] = useState<{ syncDates: boolean } | null>(null);
   const [originalDates, setOriginalDates] = useState({ start_date: '', end_date: '' });
   const [brokerBuyPrice, setBrokerBuyPrice] = useState<number | null>(null); // Will be fetched from DB
 
@@ -199,7 +199,8 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
       };
       fetchExtraFields();
     }
-  }, [open, policy]);
+    // By id: a parent re-render hands over a new object for the same policy and must not undo edits
+  }, [open, policy.id]);
 
   const fetchPackagePolicies = async () => {
     if (!policy.group_id) {
@@ -244,7 +245,8 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
     if (data) setBrokers(data);
   };
 
-  const handleSave = async (syncPackageDates: boolean = false) => {
+  // syncPackageDates: undefined until the user has answered whether the whole package gets the new dates
+  const handleSave = async (syncPackageDates?: boolean) => {
     // Validate additional driver fields if selected
     if (formData.under24_type === 'additional_driver') {
       if (!formData.under24_driver_name?.trim() || !formData.under24_driver_id?.trim()) {
@@ -270,9 +272,14 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
       }
     }
 
+    if (!formData.start_date || !formData.end_date || formData.end_date < formData.start_date) {
+      toast({ title: "خطأ في التواريخ", description: "يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء أو مساوياً له", variant: "destructive" });
+      return;
+    }
+
     // Check if dates changed and there are package policies
     const datesChanged = formData.start_date !== originalDates.start_date || formData.end_date !== originalDates.end_date;
-    if (datesChanged && packagePolicies.length > 0 && !pendingSave) {
+    if (datesChanged && packagePolicies.length > 0 && syncPackageDates === undefined) {
       setShowPackageDateSync(true);
       return;
     }
@@ -414,7 +421,6 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
       }
 
       toast({ title: "تم الحفظ", description: "تم تحديث الوثيقة بنجاح" });
-      setPendingSave(null);
       onOpenChange(false);
       onSaved?.();
     } catch (error) {
@@ -427,7 +433,6 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
 
   const handlePackageSyncConfirm = (sync: boolean) => {
     setShowPackageDateSync(false);
-    setPendingSave({ syncDates: sync });
     handleSave(sync);
   };
 
@@ -560,7 +565,7 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
                 <Label className="text-right block text-sm">تاريخ البدء</Label>
                 <ArabicDatePicker
                   value={formData.start_date}
-                  onChange={(v) => setFormData(f => ({ ...f, start_date: v }))}
+                  onChange={(v) => setFormData(f => ({ ...f, start_date: v, end_date: v ? calculatePolicyEndDate(v) : f.end_date }))}
                 />
               </div>
               <div className="space-y-1.5">
@@ -688,7 +693,7 @@ export function PolicyEditDrawer({ open, onOpenChange, policy, onSaved }: Policy
             <X className="h-4 w-4 ml-1" />
             إلغاء
           </Button>
-          <Button className="flex-1 h-9" onClick={() => handleSave(false)} disabled={saving}>
+          <Button className="flex-1 h-9" onClick={() => handleSave()} disabled={saving}>
             {saving ? (
               <Loader2 className="h-4 w-4 ml-1 animate-spin" />
             ) : (

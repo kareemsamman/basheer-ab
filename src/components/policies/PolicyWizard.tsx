@@ -301,9 +301,9 @@ export function PolicyWizard({
             locked_label: 'دفعة إلزامي – تلقائية',
           }, ...payments]);
         } else {
-          // Update existing locked payment if price changed
+          // Update existing locked payment if price or date changed
           const lockedPayment = payments.find(p => p.locked && p.source === 'system');
-          if (lockedPayment && lockedPayment.amount !== elzamiPrice) {
+          if (lockedPayment && (lockedPayment.amount !== elzamiPrice || lockedPayment.payment_date !== elzamiDate)) {
             setPayments(payments.map(p => 
               p.locked && p.source === 'system' 
                 ? { ...p, amount: elzamiPrice, payment_date: elzamiDate }
@@ -942,9 +942,10 @@ export function PolicyWizard({
               policy_type_parent: addonTypeParent,
               policy_type_child: addonTypeChild,
               company_id: addon.company_id || null,
-              start_date: policy.start_date,
-              end_date: policy.end_date,
-              issue_date: policy.issue_date || policy.start_date,
+              // Each add-on keeps its own period (the compulsory one often differs from the main)
+              start_date: addon.start_date || policy.start_date,
+              end_date: addon.end_date || policy.end_date,
+              issue_date: policy.issue_date || addon.start_date || policy.start_date,
               insurance_price: addonInsurancePrice,
               profit: addonProfitData.profit,
               payed_for_company: addonProfitData.companyPayment,
@@ -1268,6 +1269,17 @@ export function PolicyWizard({
               _packageSyncPolicyIds.add(mainAddonData.id);
             }
           }
+        } else {
+          // Single policy paid by Visa: it was stored before the payment, so save dates changed since
+          const { error: datesError } = await supabase
+            .from('policies')
+            .update({
+              start_date: policy.start_date,
+              end_date: policy.end_date,
+              issue_date: policy.issue_date || policy.start_date,
+            })
+            .eq('id', tempPolicyId);
+          if (datesError) throw datesError;
         }
       }
 

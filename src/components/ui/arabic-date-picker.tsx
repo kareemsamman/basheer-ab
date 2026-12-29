@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatTypedDate, parseTypedDate } from "@/lib/dateInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -66,28 +67,6 @@ function formatToISO(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-// Parse DD/MM/YYYY to Date object
-function parseDateInput(input: string): Date | null {
-  const cleaned = input.trim();
-  const match = cleaned.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!match) return null;
-  
-  const day = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10) - 1;
-  const year = parseInt(match[3], 10);
-  
-  if (month < 0 || month > 11) return null;
-  if (day < 1 || day > 31) return null;
-  if (year < 1900 || year > 2100) return null;
-  
-  const date = new Date(year, month, day);
-  if (date.getDate() !== day || date.getMonth() !== month || date.getFullYear() !== year) {
-    return null;
-  }
-  
-  return date;
-}
-
 // Format YYYY-MM-DD to DD/MM/YYYY for display
 function formatDateForInput(dateStr: string): string {
   if (!dateStr) return "";
@@ -97,56 +76,6 @@ function formatDateForInput(dateStr: string): string {
   const month = (date.getMonth() + 1).toString().padStart(2, "0");
   const year = date.getFullYear();
   return `${day}/${month}/${year}`;
-}
-
-// Auto-format input with slashes: DD/MM/YYYY
-function autoFormatDateInput(value: string, prevValue: string): string {
-  // Remove all non-digits
-  const digits = value.replace(/\D/g, "");
-  
-  // Limit to 8 digits (DDMMYYYY)
-  const limited = digits.slice(0, 8);
-  
-  let formatted = "";
-  
-  if (limited.length >= 1) {
-    // Day part (max 31)
-    let dayPart = limited.slice(0, Math.min(2, limited.length));
-    if (dayPart.length === 2) {
-      const dayNum = parseInt(dayPart, 10);
-      if (dayNum > 31) dayPart = "31";
-      if (dayNum === 0) dayPart = "01";
-    }
-    formatted = dayPart;
-  }
-  
-  if (limited.length > 2) {
-    // Month part (max 12)
-    let monthPart = limited.slice(2, Math.min(4, limited.length));
-    if (monthPart.length === 2) {
-      const monthNum = parseInt(monthPart, 10);
-      if (monthNum > 12) monthPart = "12";
-      if (monthNum === 0) monthPart = "01";
-    } else if (monthPart.length === 1) {
-      const monthNum = parseInt(monthPart, 10);
-      if (monthNum > 1) monthPart = "0" + monthPart; // Auto-pad single digit > 1
-    }
-    formatted += "/" + monthPart;
-  } else if (limited.length === 2 && value.length > prevValue.length) {
-    // Auto-add slash after day when typing
-    formatted += "/";
-  }
-  
-  if (limited.length > 4) {
-    // Year part
-    const yearPart = limited.slice(4, 8);
-    formatted += "/" + yearPart;
-  } else if (limited.length === 4 && value.length > prevValue.length) {
-    // Auto-add slash after month when typing
-    formatted += "/";
-  }
-  
-  return formatted;
 }
 
 export function ArabicDatePicker({
@@ -167,7 +96,8 @@ export function ArabicDatePicker({
   });
   const [inputValue, setInputValue] = React.useState(() => formatDateForInput(value || ""));
   const [inputError, setInputError] = React.useState(false);
-  const prevInputRef = React.useRef(inputValue);
+  const inputValueRef = React.useRef(inputValue);
+  inputValueRef.current = inputValue;
 
   // Sync viewDate and inputValue when value changes
   React.useEffect(() => {
@@ -175,7 +105,10 @@ export function ArabicDatePicker({
       const parsed = parseISOToLocal(value);
       if (parsed) {
         setViewDate(parsed);
-        setInputValue(formatDateForInput(value));
+        // Keep the text as typed while it already says this date, so the caret doesn't jump mid-edit
+        if (parseTypedDate(inputValueRef.current) !== value) {
+          setInputValue(formatDateForInput(value));
+        }
       }
       setInputError(false);
     } else {
@@ -279,47 +212,43 @@ export function ArabicDatePicker({
     return `${day} ${month} ${year}`;
   };
 
-  // Handle manual text input with auto-formatting
+  const isInRange = (dateStr: string) => (!min || dateStr >= min) && (!max || dateStr <= max);
+
+  // Report real changes only: just passing through the field must not count as an edit,
+  // because parents recalculate the end date whenever the start date is reported.
+  const commit = (dateStr: string) => {
+    if (dateStr !== (value || "")) onChange?.(dateStr);
+  };
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawValue = e.target.value;
-    const formatted = autoFormatDateInput(rawValue, prevInputRef.current);
-    prevInputRef.current = formatted;
+    const { value: rawValue, selectionStart } = e.target;
+    const formatted = formatTypedDate(rawValue, inputValue, selectionStart === rawValue.length);
     setInputValue(formatted);
+    setInputError(false);
 
     // Commit a complete valid date immediately so a fast Next/Save click cannot keep the old value.
-    const parsed = parseDateInput(formatted);
-    if (parsed && (!minDate || parsed >= minDate) && (!maxDate || parsed <= maxDate)) {
-      onChange?.(formatToISO(parsed));
-    }
-    
-    if (inputError) setInputError(false);
+    const parsed = parseTypedDate(formatted);
+    if (parsed && isInRange(parsed)) commit(parsed);
   };
 
   const handleInputBlur = () => {
     if (!inputValue.trim()) {
-      if (value) {
-        onChange?.("");
-      }
+      commit("");
       setInputError(false);
       return;
     }
-    
-    const parsed = parseDateInput(inputValue);
-    if (parsed) {
-      if (minDate && parsed < minDate) {
-        setInputError(true);
-        return;
-      }
-      if (maxDate && parsed > maxDate) {
-        setInputError(true);
-        return;
-      }
-      const dateStr = formatToISO(parsed);
-      onChange?.(dateStr);
+
+    const parsed = parseTypedDate(inputValue, { finished: true, birthDate: isBirthDate });
+    if (parsed && isInRange(parsed)) {
+      commit(parsed);
+      setInputValue(formatDateForInput(parsed));
       setInputError(false);
-    } else {
-      setInputError(true);
+      return;
     }
+
+    // Not a date: show the date that is really kept, so the field never differs from what is saved.
+    if (value) setInputValue(formatDateForInput(value));
+    setInputError(true);
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -345,6 +274,7 @@ export function ArabicDatePicker({
         type="text"
         value={inputValue}
         onChange={handleInputChange}
+        onFocus={(e) => e.currentTarget.select()}
         onBlur={handleInputBlur}
         onKeyDown={handleInputKeyDown}
         placeholder="DD/MM/YYYY"

@@ -944,6 +944,7 @@ export default function PolicyReports() {
           insurancePrice: p.insurance_price,
           policyTypeChild: p.policy_type_child || undefined,
           companyCost: companyCostById.get(p.id),
+          originalEndDate: p.end_date,
         }));
       
       // Prepare renewal data

@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import '@/types/scanner.d.ts';
 import { cn } from "@/lib/utils";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
-import { calculatePolicyEndDate } from "@/lib/policyDates";
+import { calculatePolicyEndDate, followMainPeriod } from "@/lib/policyDates";
 import { PricingCard } from "./PricingCard";
 import { PackageBuilderSection } from "./PackageBuilderSection";
 import type {
@@ -64,7 +64,7 @@ interface Step3Props {
   packageMode: boolean;
   setPackageMode: (mode: boolean) => void;
   packageAddons: PackageAddon[];
-  setPackageAddons: (addons: PackageAddon[]) => void;
+  setPackageAddons: Dispatch<SetStateAction<PackageAddon[]>>;
   packageRoadServices: RoadService[];
   setPackageRoadServices: (services: RoadService[]) => void;
   packageRoadServiceCompanies: Company[];
@@ -614,31 +614,17 @@ export function Step3PolicyDetails({
     }
   };
 
-  // Calculate end date range (±3 days from auto-calculated)
-  const getEndDateRange = () => {
-    if (!policy.start_date) return { min: '', max: '' };
-    const startDate = new Date(policy.start_date);
-    const baseEndDate = new Date(startDate);
-    baseEndDate.setFullYear(baseEndDate.getFullYear() + 1);
-    baseEndDate.setDate(baseEndDate.getDate() - 1);
-    
-    const minDate = new Date(baseEndDate);
-    minDate.setDate(minDate.getDate() - 3);
-    const maxDate = new Date(baseEndDate);
-    maxDate.setDate(maxDate.getDate() + 3);
-    
-    return {
-      min: minDate.toISOString().split('T')[0],
-      max: maxDate.toISOString().split('T')[0],
-    };
+  // The end date follows the start date only when the start is actually changed. Deriving it in an
+  // effect would also run when coming back to this step, and wipe an end date entered by hand.
+  const updateMainPeriod = (period: { start_date?: string; end_date?: string }) => {
+    const previous = { start_date: policy.start_date, end_date: policy.end_date };
+    const next = { ...previous, ...period };
+    updatePolicy(period);
+    setPackageAddons(addons => followMainPeriod(addons, previous, next));
   };
 
-  // Auto-update only the end date, merging with the latest state so the chosen start cannot be restored.
-  useEffect(() => {
-    if (policy.start_date) {
-      updatePolicy({ end_date: calculatePolicyEndDate(policy.start_date) });
-    }
-  }, [policy.start_date]);
+  const handleStartDateChange = (date: string) =>
+    updateMainPeriod(date ? { start_date: date, end_date: calculatePolicyEndDate(date) } : { start_date: date });
 
   const FieldError = ({ error }: { error?: string }) => {
     if (!error) return null;
@@ -909,7 +895,7 @@ export function Step3PolicyDetails({
           <Label>تاريخ البداية *</Label>
           <ArabicDatePicker
             value={policy.start_date}
-            onChange={(date) => updatePolicy({ start_date: date })}
+            onChange={handleStartDateChange}
             placeholder="اختر تاريخ البداية"
             className={errors.start_date ? "border-destructive" : ""}
           />
@@ -919,7 +905,7 @@ export function Step3PolicyDetails({
           <Label>تاريخ النهاية *</Label>
           <ArabicDatePicker
             value={policy.end_date}
-            onChange={(date) => updatePolicy({ end_date: date })}
+            onChange={(date) => updateMainPeriod({ end_date: date })}
             placeholder="اختر تاريخ النهاية"
             className={errors.end_date ? "border-destructive" : ""}
           />

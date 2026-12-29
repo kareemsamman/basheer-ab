@@ -1,4 +1,4 @@
-import { useEffect, useState, memo } from "react";
+import { useEffect, useState, memo, type Dispatch, type SetStateAction } from "react";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
+import { calculatePolicyEndDate } from "@/lib/policyDates";
 import type { PackageAddon, Company, RoadService, AccidentFeeService, CarRecord } from "./types";
 
 // Addon Card Component - extracted outside to prevent re-creation on parent re-render
@@ -84,7 +85,7 @@ const COMPANY_X_ID = "0014273c-78fc-4945-920c-6c8ce653f64a";
 
 interface PackageBuilderSectionProps {
   addons: PackageAddon[];
-  onAddonsChange: (addons: PackageAddon[]) => void;
+  onAddonsChange: Dispatch<SetStateAction<PackageAddon[]>>;
   mainPolicyType: string;
   mainStartDate: string;
   mainEndDate: string;
@@ -143,7 +144,7 @@ export function PackageBuilderSection({
       if ((type === 'road_service' || type === 'accident_fee_exemption') && 
           thirdFullAddon?.enabled && thirdFullAddon.start_date) {
         defaultStart = thirdFullAddon.start_date;
-        defaultEnd = thirdFullAddon.end_date || calculateEndDate(thirdFullAddon.start_date);
+        defaultEnd = thirdFullAddon.end_date || calculatePolicyEndDate(thirdFullAddon.start_date);
       }
       
       // Add dates to the update
@@ -151,30 +152,24 @@ export function PackageBuilderSection({
         updates = {
           ...updates,
           start_date: defaultStart,
-          end_date: defaultEnd || calculateEndDate(defaultStart)
+          end_date: defaultEnd || calculatePolicyEndDate(defaultStart)
         };
       }
     }
     
-    const newAddons = addons.map(addon => 
+    // Merge into the latest add-ons: price lookups answer late and must not bring old dates back
+    onAddonsChange(current => current.map(addon =>
       addon.type === type ? { ...addon, ...updates } : addon
-    );
-    onAddonsChange(newAddons);
-  };
-
-  // Helper to calculate end date (1 year - 1 day from start)
-  const calculateEndDate = (startDate: string): string => {
-    if (!startDate) return "";
-    const start = new Date(startDate);
-    const end = new Date(start);
-    end.setFullYear(end.getFullYear() + 1);
-    end.setDate(end.getDate() - 1);
-    return end.toISOString().split("T")[0];
+    ));
   };
 
   // Handle start date change for an addon - auto-calculate end date
   const handleAddonStartDateChange = (type: PackageAddon['type'], newStartDate: string) => {
-    const endDate = calculateEndDate(newStartDate);
+    if (!newStartDate) {
+      updateAddon(type, { start_date: "" });
+      return;
+    }
+    const endDate = calculatePolicyEndDate(newStartDate);
     updateAddon(type, { start_date: newStartDate, end_date: endDate });
     
     // If this is third_full, sync road_service and accident_fee to same dates
@@ -249,13 +244,13 @@ export function PackageBuilderSection({
         if ((addon.type === 'road_service' || addon.type === 'accident_fee_exemption') && 
             thirdFullAddon?.enabled && thirdFullAddon.start_date) {
           defaultStart = thirdFullAddon.start_date;
-          defaultEnd = thirdFullAddon.end_date || calculateEndDate(thirdFullAddon.start_date);
+          defaultEnd = thirdFullAddon.end_date || calculatePolicyEndDate(thirdFullAddon.start_date);
         }
         
         if (defaultStart) {
           updateAddon(addon.type, { 
             start_date: defaultStart, 
-            end_date: defaultEnd || calculateEndDate(defaultStart) 
+            end_date: defaultEnd || calculatePolicyEndDate(defaultStart) 
           });
         }
       }

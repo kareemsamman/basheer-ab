@@ -930,6 +930,7 @@ export function ClientDetails({ client, onBack, onRefresh, initialCarFilter, ret
           policyTypeChild: p.policy_type_child,
           brokerBuyPrice: terms.brokerBuyPrice,
           companyCost: p.policy_type_parent === 'CIVIL_LIABILITY' ? terms.companyCost : null,
+          originalEndDate: p.end_date,
         };
       }));
       const mainTerms = await getRenewalTerms(mainPolicy);

@@ -4,7 +4,7 @@ import { useBranches } from "@/hooks/useBranches";
 import { supabase } from "@/integrations/supabase/client";
 import { digitsOnly, isValidIsraeliId, isValidPhoneNumber10, hasRequiredClientPhone } from "@/lib/validation";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
-import { calculateRenewalPolicyDates } from "@/lib/policyDates";
+import { calculatePolicyEndDate, calculateRenewalPolicyDates, todayDate } from "@/lib/policyDates";
 import type {
   InsuranceCategory,
   Client,
@@ -97,6 +97,14 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
     }
   }, [open]);
 
+  // The wizard stays mounted between sessions: start every one with fresh dates, not those of an
+  // abandoned policy or renewal, or of the day the page was loaded (a renewal then sets its own)
+  useEffect(() => {
+    if (!open) return;
+    setPolicy(prev => ({ ...prev, start_date: todayDate(), end_date: getInitialEndDate(), issue_date: todayDate() }));
+    setPackageAddons(prev => prev.map(addon => ({ ...addon, start_date: "", end_date: "" })));
+  }, [open]);
+
   // Auto-select preselected client
   useEffect(() => {
     if (!preselectedClientId || !open) return;
@@ -173,7 +181,7 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
         }
 
         // 4. Calculate new dates: start = original end_date + 1 day, end = start + 1 year - 1 day
-        let newStartDate = new Date().toISOString().split('T')[0];
+        let newStartDate = todayDate();
         let newEndDate = getInitialEndDate();
         
         if (renewalData.originalEndDate) {
@@ -212,6 +220,7 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
             if (addon.type === renewalData.policyTypeParent.toLowerCase()) return;
             const idx = newAddons.findIndex(a => a.type === addon.type && !a.enabled);
             if (idx !== -1) {
+              const addonDates = calculateRenewalPolicyDates(addon.originalEndDate || '');
               newAddons[idx] = {
                 ...newAddons[idx],
                 enabled: true,
@@ -222,8 +231,9 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
                 policy_type_child: addon.policyTypeChild as '' | 'THIRD' | 'FULL' || '',
                 broker_buy_price: addon.brokerBuyPrice ? String(addon.brokerBuyPrice) : '',
                 company_cost: addon.companyCost != null ? String(addon.companyCost) : '',
-                start_date: newStartDate,
-                end_date: newEndDate,
+                // Each component continues from its own end date, not from the main policy's
+                start_date: addonDates.startDate || newStartDate,
+                end_date: addonDates.endDate || newEndDate,
               };
             }
           });
@@ -291,13 +301,7 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
   const [carDataFetched, setCarDataFetched] = useState(false);
 
   // Policy
-  const getInitialEndDate = () => {
-    const today = new Date();
-    const endDate = new Date(today);
-    endDate.setFullYear(endDate.getFullYear() + 1);
-    endDate.setDate(endDate.getDate() - 1);
-    return endDate.toISOString().split("T")[0];
-  };
+  const getInitialEndDate = () => calculatePolicyEndDate(todayDate());
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [brokers, setBrokers] = useState<Broker[]>([]);
@@ -305,9 +309,9 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
     policy_type_parent: "",
     policy_type_child: "",
     company_id: "",
-    start_date: new Date().toISOString().split("T")[0],
+    start_date: todayDate(),
     end_date: getInitialEndDate(),
-    issue_date: new Date().toISOString().split("T")[0],
+    issue_date: todayDate(),
     insurance_price: "",
     broker_buy_price: "",
     full_car_value: "",
@@ -497,9 +501,9 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
       policy_type_parent: selectedCategory?.mode === "FULL" ? selectedCategory.slug : "",
       policy_type_child: "",
       company_id: "",
-      start_date: new Date().toISOString().split("T")[0],
+      start_date: todayDate(),
       end_date: getInitialEndDate(),
-      issue_date: new Date().toISOString().split("T")[0],
+      issue_date: todayDate(),
       insurance_price: "",
       broker_buy_price: "",
       full_car_value: "",

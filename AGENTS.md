@@ -16,6 +16,8 @@
 # Policy date editing
 - Use local calendar arithmetic from `src/lib/policyDates` for package and renewal periods, and write only changed dates on date-only edits; this avoids timezone shifts and preserves stored prices, costs, profits, commissions, and accounting dates.
 - Wizard field updates must merge into the latest policy state; async company/price responses and automatic end-date updates must not restore a stale start date.
+- Every package component has its own period: save, renew and display it from its own dates. Add-ons follow the main dates only while they still equal them (`followMainPeriod`).
+- Recalculate an end date only in the start date's change handler, never in an effect: a remount would wipe an end date entered by hand. `ArabicDatePicker` reports real changes only.
 
 # Package collection
 - Use shared collection helpers to exclude compulsory premiums and automatic placeholders from new agency collection; choose the same non-compulsory Visa component during temporary creation and final save so each main/addon policy is saved exactly once.
