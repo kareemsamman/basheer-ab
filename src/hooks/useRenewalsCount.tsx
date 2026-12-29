@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { toLocalDate, todayDate } from '@/lib/policyDates';
 
 export function useRenewalsCount() {
   const [renewalsCount, setRenewalsCount] = useState(0);
@@ -8,10 +9,10 @@ export function useRenewalsCount() {
   const fetchCount = useCallback(async () => {
     try {
       const now = new Date();
-      const currentMonth = now.toISOString().slice(0, 7);
+      const currentMonth = todayDate().slice(0, 7);
       const [year, month] = currentMonth.split('-').map(Number);
-      const startDate = new Date(year, month - 1, 1).toISOString().split('T')[0];
-      const endDate = new Date(year, month, 0).toISOString().split('T')[0];
+      const startDate = toLocalDate(new Date(year, month - 1, 1));
+      const endDate = toLocalDate(new Date(year, month, 0));
 
       // Use report_renewals with page_size=1 just to get total_count
       const { data, error } = await supabase.rpc('report_renewals', {

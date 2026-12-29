@@ -46,6 +46,7 @@ import { toast } from 'sonner';
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { useAuth } from '@/hooks/useAuth';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { todayDate } from '@/lib/policyDates';
 
 interface RefundsTabProps {
   clientId: string;
@@ -99,7 +100,7 @@ export function RefundsTab({ clientId, branchId, onRefundAdded }: RefundsTabProp
   const { user } = useAuth();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [amount, setAmount] = useState('');
-  const [refundDate, setRefundDate] = useState(new Date().toISOString().split('T')[0]);
+  const [refundDate, setRefundDate] = useState(todayDate());
   const [paymentMethod, setPaymentMethod] = useState<string>('cash');
   const [selectedCarId, setSelectedCarId] = useState<string>('');
   const [notes, setNotes] = useState('');
@@ -179,7 +180,7 @@ export function RefundsTab({ clientId, branchId, onRefundAdded }: RefundsTabProp
 
   const resetForm = () => {
     setAmount('');
-    setRefundDate(new Date().toISOString().split('T')[0]);
+    setRefundDate(todayDate());
     setPaymentMethod('cash');
     setSelectedCarId('');
     setNotes('');

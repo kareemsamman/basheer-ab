@@ -20,6 +20,7 @@ import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { autoPrintPaymentReceipt, openReceiptPrintWindow } from '@/lib/autoPrintReceipt';
 import { useAuth } from '@/hooks/useAuth';
 import { collectedTotal } from '@/lib/packagePayments';
+import { installmentDate, todayDate } from '@/lib/policyDates';
 
 
 interface PaymentLine {
@@ -209,7 +210,7 @@ export function SinglePolicyPaymentModal({
         id: crypto.randomUUID(),
         amount: currentRemaining > 0 ? currentRemaining : 0,
         paymentType: 'cash',
-        paymentDate: new Date().toISOString().split('T')[0],
+        paymentDate: todayDate(),
       }]);
       setPreviewUrls({});
     } catch (error) {
@@ -233,7 +234,7 @@ export function SinglePolicyPaymentModal({
         id: crypto.randomUUID(),
         amount: 0,
         paymentType: inheritedPaymentType(),
-        paymentDate: new Date().toISOString().split('T')[0],
+        paymentDate: todayDate(),
       },
     ]);
   };
@@ -261,20 +262,16 @@ export function SinglePolicyPaymentModal({
     const amountPerInstallment = Math.floor(remaining / splitCount);
     const remainder = remaining - (amountPerInstallment * splitCount);
     
-    const today = new Date();
     const newPayments: PaymentLine[] = [];
     
     for (let i = 0; i < splitCount; i++) {
-      const paymentDate = new Date(today);
-      paymentDate.setMonth(today.getMonth() + i);
-      
       const amount = i === 0 ? amountPerInstallment + remainder : amountPerInstallment;
       
       newPayments.push({
         id: crypto.randomUUID(),
         amount,
         paymentType: inheritedPaymentType(),
-        paymentDate: paymentDate.toISOString().split('T')[0],
+        paymentDate: installmentDate(i),
       });
     }
     
@@ -312,7 +309,7 @@ export function SinglePolicyPaymentModal({
         id: paymentId,
         amount: cheque.amount || 0,
         paymentType: 'cheque' as const,
-        paymentDate: cheque.payment_date || new Date().toISOString().split('T')[0],
+        paymentDate: cheque.payment_date || todayDate(),
         chequeNumber: cheque.cheque_number || '',
       };
       

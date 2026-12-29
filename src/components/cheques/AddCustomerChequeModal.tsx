@@ -32,6 +32,7 @@ import { ChequeScannerDialog } from '@/components/payments/ChequeScannerDialog';
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from '@/lib/chequeUtils';
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { collectionPrice, isCollectedPayment } from '@/lib/packagePayments';
+import { todayDate } from '@/lib/policyDates';
 
 interface Client {
   id: string;
@@ -119,7 +120,7 @@ export function AddCustomerChequeModal({
       id: crypto.randomUUID(),
       amount: 0,
       cheque_number: '',
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: todayDate(),
     }]);
   };
 
@@ -162,7 +163,7 @@ export function AddCustomerChequeModal({
       id: crypto.randomUUID(),
       amount: cheque.amount || 0,
       cheque_number: cheque.cheque_number || '',
-      payment_date: cheque.payment_date || new Date().toISOString().split('T')[0],
+      payment_date: cheque.payment_date || todayDate(),
       cheque_image_url: cheque.image_url,
     }));
     // Collect all unique scan images from this batch

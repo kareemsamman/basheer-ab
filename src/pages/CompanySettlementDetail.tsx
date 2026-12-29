@@ -53,6 +53,8 @@ import {
 import { cn } from '@/lib/utils';
 import type { Enums } from '@/integrations/supabase/types';
 import { toast } from 'sonner';
+import { calculatePolicyEndDate, policyPeriodError, toLocalDate } from '@/lib/policyDates';
+import { syncXService } from '@/lib/xserviceSync';
 
 interface PolicyDetail {
   id: string;
@@ -188,7 +190,7 @@ export default function CompanySettlementDetail() {
   const [endDate, setEndDate] = useState(() => {
     const now = new Date();
     const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    return lastDay.toISOString().split('T')[0];
+    return toLocalDate(lastDay);
   });
   const [selectedPolicyType, setSelectedPolicyType] = useState<string>('all');
   const [includeCancelled, setIncludeCancelled] = useState(false);
@@ -513,6 +515,12 @@ export default function CompanySettlementDetail() {
   const handleSaveEdit = async () => {
     if (!editingPolicyId) return;
 
+    const periodError = policyPeriodError(editValues.start_date, editValues.end_date);
+    if (periodError) {
+      toast.error(periodError);
+      return;
+    }
+
     // Check if company changed
     if (editValues.company_id && editValues.company_id !== companyId) {
       setShowCompanyChangeWarning(true);
@@ -573,6 +581,17 @@ export default function CompanySettlementDetail() {
           .eq('id', editedPolicy.client.id);
         
         if (clientError) throw clientError;
+      }
+
+      // Keep the X-Service invoice on the same dates and price
+      if (editedPolicy && ['ROAD_SERVICE', 'ACCIDENT_FEE_EXEMPTION'].includes(editValues.policy_type_parent) && (
+        editValues.start_date !== editedPolicy.start_date ||
+        editValues.end_date !== editedPolicy.end_date ||
+        Number(editValues.insurance_price) !== Number(editedPolicy.insurance_price)
+      )) {
+        syncXService('update', savedEditingId).then(syncError => {
+          if (syncError) toast.error(`تم الحفظ هنا فقط، ولم تتحدث أكس: ${syncError}`);
+        });
       }
 
       toast.success('تم تحديث البوليصة بنجاح');
@@ -1204,7 +1223,7 @@ export default function CompanySettlementDetail() {
                           {/* Start Date */}
                           <TableCell>
                             {isEditing ? (
-                              <ArabicDatePicker value={editValues.start_date} onChange={(d) => setEditValues(v => ({ ...v, start_date: d }))} compact />
+                              <ArabicDatePicker value={editValues.start_date} onChange={(d) => setEditValues(v => ({ ...v, start_date: d, end_date: d ? calculatePolicyEndDate(d) : v.end_date }))} compact />
                             ) : (
                               formatDate(policy.start_date)
                             )}

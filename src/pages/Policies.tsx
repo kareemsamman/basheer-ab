@@ -19,6 +19,7 @@ import { PolicyFilters, PolicyFilterValues } from "@/components/policies/PolicyF
 import { DeleteConfirmDialog } from "@/components/shared/DeleteConfirmDialog";
 import { PolicyTableView } from "@/components/policies/PolicyTableView";
 import { recalculatePolicyProfit } from "@/lib/pricingCalculator";
+import { todayDate } from "@/lib/policyDates";
 
 interface PolicyRecord {
   id: string;
@@ -156,7 +157,7 @@ export default function Policies() {
         query = query.eq('created_by_admin_id', filters.creatorId);
       }
       if (filters.status !== 'all') {
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayDate();
         if (filters.status === 'cancelled') {
           query = query.eq('cancelled', true);
         } else if (filters.status === 'transferred') {

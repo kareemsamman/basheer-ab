@@ -68,6 +68,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { ClickablePhone } from '@/components/shared/ClickablePhone';
 import { getInsuranceTypeLabel, PACKAGE_ADDON_TYPES_BY_MAIN, type PolicyTypeParent } from '@/lib/insuranceTypes';
 import { ExpiryBadge } from '@/components/shared/ExpiryBadge';
+import { toLocalDate, todayDate } from '@/lib/policyDates';
 
 const policyTypeLabels: Record<string, string> = {
   ELZAMI: 'إلزامي',
@@ -270,7 +271,7 @@ export default function PolicyReports() {
   const [renewalsPage, setRenewalsPage] = useState(0);
   const [renewalsTotalRows, setRenewalsTotalRows] = useState(0);
   const [renewalsSummary, setRenewalsSummary] = useState<RenewalSummary | null>(null);
-  const [renewalsMonth, setRenewalsMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [renewalsMonth, setRenewalsMonth] = useState<string>(todayDate().slice(0, 7));
   const [renewalsDaysFilter, setRenewalsDaysFilter] = useState<string>('month');
   const [renewalsPolicyTypeFilter, setRenewalsPolicyTypeFilter] = useState<string>('all');
   const [renewalsCreatedByFilter, setRenewalsCreatedByFilter] = useState<string>('all');
@@ -281,7 +282,7 @@ export default function PolicyReports() {
   const [renewedLoading, setRenewedLoading] = useState(true);
   const [renewedPage, setRenewedPage] = useState(0);
   const [renewedTotalRows, setRenewedTotalRows] = useState(0);
-  const [renewedMonth, setRenewedMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [renewedMonth, setRenewedMonth] = useState<string>(todayDate().slice(0, 7));
   const [renewedPolicyTypeFilter, setRenewedPolicyTypeFilter] = useState<string>('all');
   const [renewedCreatedByFilter, setRenewedCreatedByFilter] = useState<string>('all');
   const [renewedSearch, setRenewedSearch] = useState('');
@@ -350,34 +351,34 @@ export default function PolicyReports() {
     
     switch (createdDatePreset) {
       case 'today':
-        fromDate = today.toISOString().split('T')[0];
+        fromDate = toLocalDate(today);
         toDate = fromDate;
         break;
       case 'yesterday': {
         const yesterday = new Date(today);
         yesterday.setDate(today.getDate() - 1);
-        fromDate = toDate = yesterday.toISOString().split('T')[0];
+        fromDate = toDate = toLocalDate(yesterday);
         break;
       }
       case 'last_7_days': {
         const d7 = new Date(today);
         d7.setDate(today.getDate() - 6);
-        fromDate = d7.toISOString().split('T')[0];
-        toDate = today.toISOString().split('T')[0];
+        fromDate = toLocalDate(d7);
+        toDate = toLocalDate(today);
         break;
       }
       case 'last_30_days': {
         const d30 = new Date(today);
         d30.setDate(today.getDate() - 29);
-        fromDate = d30.toISOString().split('T')[0];
-        toDate = today.toISOString().split('T')[0];
+        fromDate = toLocalDate(d30);
+        toDate = toLocalDate(today);
         break;
       }
       case 'this_week': {
         const weekStart = new Date(today);
         weekStart.setDate(today.getDate() - today.getDay());
-        fromDate = weekStart.toISOString().split('T')[0];
-        toDate = today.toISOString().split('T')[0];
+        fromDate = toLocalDate(weekStart);
+        toDate = toLocalDate(today);
         break;
       }
       case 'last_week': {
@@ -385,18 +386,18 @@ export default function PolicyReports() {
         lastWeekEnd.setDate(today.getDate() - today.getDay() - 1);
         const lastWeekStart = new Date(lastWeekEnd);
         lastWeekStart.setDate(lastWeekEnd.getDate() - 6);
-        fromDate = lastWeekStart.toISOString().split('T')[0];
-        toDate = lastWeekEnd.toISOString().split('T')[0];
+        fromDate = toLocalDate(lastWeekStart);
+        toDate = toLocalDate(lastWeekEnd);
         break;
       }
       case 'this_month':
-        fromDate = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
-        toDate = today.toISOString().split('T')[0];
+        fromDate = toLocalDate(new Date(today.getFullYear(), today.getMonth(), 1));
+        toDate = toLocalDate(today);
         break;
       case 'last_month': {
         const lastMonth = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-        fromDate = lastMonth.toISOString().split('T')[0];
-        toDate = new Date(today.getFullYear(), today.getMonth(), 0).toISOString().split('T')[0];
+        fromDate = toLocalDate(lastMonth);
+        toDate = toLocalDate(new Date(today.getFullYear(), today.getMonth(), 0));
         break;
       }
       case 'specific_date':

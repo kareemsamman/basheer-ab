@@ -64,6 +64,7 @@ import { PolicyDetailsDrawer } from "@/components/policies/PolicyDetailsDrawer";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH, getEffectiveChequeStatus, isChequeOverdue } from "@/lib/chequeUtils";
 import { AddCustomerChequeModal } from "@/components/cheques/AddCustomerChequeModal";
 import { Building2, Banknote } from "lucide-react";
+import { todayDate } from "@/lib/policyDates";
 
 interface PaymentImage {
   id: string;
@@ -403,7 +404,7 @@ export default function Cheques() {
       }
 
       if (overdueOnly) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayDate();
         query = query.lt('payment_date', today).neq('cheque_status', 'cashed');
       }
 

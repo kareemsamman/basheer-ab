@@ -30,6 +30,7 @@ import type { Enums } from "@/integrations/supabase/types";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtils";
 import { useAuth } from "@/hooks/useAuth";
 import { collectedTotal, isCollectedPayment } from "@/lib/packagePayments";
+import { installmentDate, todayDate } from "@/lib/policyDates";
 
 interface PaymentImage {
   id: string;
@@ -147,7 +148,7 @@ export function PolicyPaymentsSection({
   const [editFormData, setEditFormData] = useState({
     amount: "",
     payment_type: "cash",
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: todayDate(),
     cheque_number: "",
     refused: false,
     notes: "",
@@ -218,7 +219,7 @@ export function PolicyPaymentsSection({
       id: crypto.randomUUID(),
       amount: initialAmount,
       paymentType: 'cash',
-      paymentDate: new Date().toISOString().split('T')[0],
+      paymentDate: todayDate(),
     }]);
     setPreviewUrls({});
     setAddDialogOpen(true);
@@ -244,7 +245,7 @@ export function PolicyPaymentsSection({
         id: crypto.randomUUID(),
         amount: 0,
         paymentType: inheritedPaymentType(),
-        paymentDate: new Date().toISOString().split('T')[0],
+        paymentDate: todayDate(),
       },
     ]);
   };
@@ -272,20 +273,16 @@ export function PolicyPaymentsSection({
     const amountPerInstallment = Math.floor(remaining / splitCount);
     const remainder = remaining - (amountPerInstallment * splitCount);
     
-    const today = new Date();
     const newPayments: PaymentLine[] = [];
     
     for (let i = 0; i < splitCount; i++) {
-      const paymentDate = new Date(today);
-      paymentDate.setMonth(today.getMonth() + i);
-      
       const amount = i === 0 ? amountPerInstallment + remainder : amountPerInstallment;
       
       newPayments.push({
         id: crypto.randomUUID(),
         amount,
         paymentType: inheritedPaymentType(),
-        paymentDate: paymentDate.toISOString().split('T')[0],
+        paymentDate: installmentDate(i),
       });
     }
     
@@ -323,7 +320,7 @@ export function PolicyPaymentsSection({
         id: paymentId,
         amount: cheque.amount || 0,
         paymentType: 'cheque' as const,
-        paymentDate: cheque.payment_date || new Date().toISOString().split('T')[0],
+        paymentDate: cheque.payment_date || todayDate(),
         chequeNumber: cheque.cheque_number || '',
         cheque_image_url: cheque.image_url,
       };
@@ -538,7 +535,7 @@ export function PolicyPaymentsSection({
     setEditFormData({
       amount: "",
       payment_type: "cash",
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: todayDate(),
       cheque_number: "",
       refused: false,
       notes: "",

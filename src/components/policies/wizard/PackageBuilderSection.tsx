@@ -504,6 +504,9 @@ export function PackageBuilderSection({
                     disabled={disabled}
                     compact
                   />
+                  {errors.addon_elzami_dates && (
+                    <p className="text-xs text-destructive mt-1">{errors.addon_elzami_dates}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -638,6 +641,9 @@ export function PackageBuilderSection({
                     disabled={disabled}
                     compact
                   />
+                  {errors.addon_third_full_dates && (
+                    <p className="text-xs text-destructive mt-1">{errors.addon_third_full_dates}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -765,6 +771,9 @@ export function PackageBuilderSection({
                     disabled={disabled}
                     compact
                   />
+                  {errors.addon_road_service_dates && (
+                    <p className="text-xs text-destructive mt-1">{errors.addon_road_service_dates}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -886,6 +895,9 @@ export function PackageBuilderSection({
                     disabled={disabled}
                     compact
                   />
+                  {errors.addon_accident_fee_exemption_dates && (
+                    <p className="text-xs text-destructive mt-1">{errors.addon_accident_fee_exemption_dates}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1007,6 +1019,9 @@ export function PackageBuilderSection({
                     disabled={disabled}
                     compact
                   />
+                  {errors.addon_civil_liability_dates && (
+                    <p className="text-xs text-destructive mt-1">{errors.addon_civil_liability_dates}</p>
+                  )}
                 </div>
               </div>
             </div>

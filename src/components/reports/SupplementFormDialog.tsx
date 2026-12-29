@@ -20,6 +20,7 @@ import {
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { todayDate } from '@/lib/policyDates';
 
 interface SettlementSupplement {
   id: string;
@@ -52,7 +53,7 @@ const EMPTY_FORM = {
   insurance_price: '0',
   company_payment: '',
   profit: '0',
-  settlement_date: new Date().toISOString().split('T')[0],
+  settlement_date: todayDate(),
   customer_name: '',
   car_number: '',
   car_value: '',

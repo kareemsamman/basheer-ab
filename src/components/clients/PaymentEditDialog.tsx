@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { Loader2, FileImage, ExternalLink } from "lucide-react";
 import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtils";
 import { getInsuranceTypeLabel, type PolicyTypeParent, type PolicyTypeChild } from "@/lib/insuranceTypes";
+import { todayDate } from "@/lib/policyDates";
 
 interface PaymentRecord {
   id: string;
@@ -187,7 +188,7 @@ export function PaymentEditDialog({
       setFormData({
         amount: payment.amount || 0,
         payment_type: payment.payment_type || 'cash',
-        payment_date: payment.payment_date || new Date().toISOString().split('T')[0],
+        payment_date: payment.payment_date || todayDate(),
         cheque_number: payment.cheque_number || '',
         refused: payment.refused || false,
       });

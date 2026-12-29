@@ -34,6 +34,7 @@ import { format } from "date-fns";
 import { ar } from "date-fns/locale";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { todayDate } from "@/lib/policyDates";
 
 type ClaimStatus = "open" | "in_progress" | "completed";
 
@@ -205,7 +206,7 @@ export default function RepairClaimDetail() {
         .insert({
           description: `مطالبة ${claim?.claim_number}: ${repairsDescription}`,
           amount: parseFloat(totalAmount),
-          expense_date: new Date().toISOString().split('T')[0],
+          expense_date: todayDate(),
           category: "repair_claims",
           notes: `كراج: ${claim?.garage_name}`,
         })

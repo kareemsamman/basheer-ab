@@ -61,6 +61,7 @@ import {
 } from "@/components/ui/popover";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { cn } from "@/lib/utils";
+import { installmentDate, todayDate } from "@/lib/policyDates";
 
 interface Company {
   id: string;
@@ -229,7 +230,7 @@ export default function CompanyWallet() {
         id: crypto.randomUUID(),
         payment_type: 'cash',
         amount: 0,
-        payment_date: new Date().toISOString().split('T')[0],
+        payment_date: todayDate(),
       },
     ]);
   };
@@ -253,20 +254,16 @@ export default function CompanyWallet() {
     const amountPerInstallment = Math.floor(totalAmount / splitCount);
     const remainder = totalAmount - (amountPerInstallment * splitCount);
     
-    const today = new Date();
     const newPayments: PaymentLine[] = [];
     
     for (let i = 0; i < splitCount; i++) {
-      const paymentDate = new Date(today);
-      paymentDate.setMonth(today.getMonth() + i);
-      
       const amount = i === 0 ? amountPerInstallment + remainder : amountPerInstallment;
       
       newPayments.push({
         id: crypto.randomUUID(),
         payment_type: 'cash',
         amount,
-        payment_date: paymentDate.toISOString().split('T')[0],
+        payment_date: installmentDate(i),
       });
     }
     

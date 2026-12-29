@@ -1,8 +1,26 @@
-import { addDays, addYears, format, isValid, parseISO, subDays } from 'date-fns';
+import { addDays, addMonths, addYears, format, isValid, parseISO, subDays } from 'date-fns';
 
 // Policy periods are local calendar dates, never UTC timestamps.
+// (toISOString() moves a local midnight to the previous day.)
+export function toLocalDate(date: Date): string {
+  return format(date, 'yyyy-MM-dd');
+}
+
 export function todayDate(): string {
-  return format(new Date(), 'yyyy-MM-dd');
+  return toLocalDate(new Date());
+}
+
+/** Monthly installments: 31/01 is followed by 28/02, never by a second payment in March. */
+export function installmentDate(monthsAhead: number, from: Date = new Date()): string {
+  return toLocalDate(addMonths(from, monthsAhead));
+}
+
+/** The reason a policy period can't be saved, or null when it is fine. */
+export function policyPeriodError(startDate?: string | null, endDate?: string | null): string | null {
+  if (!startDate) return 'تاريخ البداية مطلوب';
+  if (!endDate) return 'تاريخ النهاية مطلوب';
+  if (endDate < startDate) return 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية';
+  return null;
 }
 
 export function calculatePolicyEndDate(startDate: string): string {

@@ -16,6 +16,7 @@ import { sanitizeChequeNumber, CHEQUE_NUMBER_MAX_LENGTH } from "@/lib/chequeUtil
 import { supabase } from "@/integrations/supabase/client";
 import type { PaymentLine, PricingBreakdown, ValidationErrors } from "./types";
 import { PAYMENT_TYPES } from "./types";
+import { installmentDate, todayDate } from "@/lib/policyDates";
 
 interface Step4Props {
   payments: PaymentLine[];
@@ -197,7 +198,7 @@ export function Step4Payments({
         id: crypto.randomUUID(),
         payment_type: "cash",
         amount: 0,
-        payment_date: new Date().toISOString().split('T')[0],
+        payment_date: todayDate(),
         refused: false,
       },
     ]);
@@ -215,13 +216,9 @@ export function Step4Payments({
     const amountPerInstallment = Math.floor(amountToSplit / splitCount);
     const remainder = amountToSplit - (amountPerInstallment * splitCount);
     
-    const today = new Date();
     const newPayments: PaymentLine[] = [];
     
     for (let i = 0; i < splitCount; i++) {
-      const paymentDate = new Date(today);
-      paymentDate.setMonth(today.getMonth() + i);
-      
       // Add remainder to the first payment
       const amount = i === 0 ? amountPerInstallment + remainder : amountPerInstallment;
       
@@ -229,7 +226,7 @@ export function Step4Payments({
         id: crypto.randomUUID(),
         payment_type: "cash",
         amount,
-        payment_date: paymentDate.toISOString().split('T')[0],
+        payment_date: installmentDate(i),
         refused: false,
       });
     }
@@ -680,7 +677,7 @@ export function Step4Payments({
               id: paymentId,
               payment_type: 'cheque',
               amount: cheque.amount || 0,
-              payment_date: cheque.payment_date || new Date().toISOString().split('T')[0],
+              payment_date: cheque.payment_date || todayDate(),
               cheque_number: cheque.cheque_number || '',
               refused: false,
               cheque_image_url: cheque.image_url,

@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { installmentDate, todayDate } from "@/lib/policyDates";
 
 export type PaymentType = 'cash' | 'cheque' | 'bank_transfer' | 'bit' | 'visa' | 'customer_cheque';
 
@@ -90,7 +91,7 @@ export function ExpensePaymentLines({
         id: crypto.randomUUID(),
         payment_type: 'cash',
         amount: 0,
-        payment_date: new Date().toISOString().split('T')[0],
+        payment_date: todayDate(),
       },
     ]);
   };
@@ -112,18 +113,15 @@ export function ExpensePaymentLines({
 
     const amountPerInstallment = Math.floor(totalAmount / splitCount);
     const remainder = totalAmount - (amountPerInstallment * splitCount);
-    const today = new Date();
     const newPayments: PaymentLine[] = [];
 
     for (let i = 0; i < splitCount; i++) {
-      const paymentDate = new Date(today);
-      paymentDate.setMonth(today.getMonth() + i);
       const amount = i === 0 ? amountPerInstallment + remainder : amountPerInstallment;
       newPayments.push({
         id: crypto.randomUUID(),
         payment_type: 'cash',
         amount,
-        payment_date: paymentDate.toISOString().split('T')[0],
+        payment_date: installmentDate(i),
       });
     }
 
@@ -136,7 +134,7 @@ export function ExpensePaymentLines({
       id: crypto.randomUUID(),
       payment_type: 'cheque' as PaymentType,
       amount: cheque.amount || 0,
-      payment_date: cheque.payment_date || new Date().toISOString().split('T')[0],
+      payment_date: cheque.payment_date || todayDate(),
       cheque_number: cheque.cheque_number || '',
       cheque_image_url: cheque.image_url || undefined,
     }));

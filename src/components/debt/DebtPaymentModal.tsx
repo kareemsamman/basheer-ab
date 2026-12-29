@@ -22,6 +22,7 @@ import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import { autoPrintPaymentReceipt, openReceiptPrintWindow } from '@/lib/autoPrintReceipt';
 import { useAuth } from '@/hooks/useAuth';
 import { isCollectedPayment } from '@/lib/packagePayments';
+import { installmentDate, todayDate } from '@/lib/policyDates';
 
 
 // Represents each policy inside a debt item
@@ -198,7 +199,7 @@ export function DebtPaymentModal({
         id: crypto.randomUUID(),
         amount: 0,
         paymentType: 'cash',
-        paymentDate: new Date().toISOString().split('T')[0],
+        paymentDate: todayDate(),
       }]);
       setPreviewUrls({});
       setSelectedCars([]);
@@ -445,7 +446,7 @@ export function DebtPaymentModal({
         id: crypto.randomUUID(),
         amount: 0,
         paymentType: inheritedPaymentType(),
-        paymentDate: new Date().toISOString().split('T')[0],
+        paymentDate: todayDate(),
       },
     ]);
   };
@@ -466,20 +467,16 @@ export function DebtPaymentModal({
     const amountPerInstallment = Math.floor(totalRemaining / splitCount);
     const remainder = totalRemaining - (amountPerInstallment * splitCount);
     
-    const today = new Date();
     const newPayments: PaymentLine[] = [];
     
     for (let i = 0; i < splitCount; i++) {
-      const paymentDate = new Date(today);
-      paymentDate.setMonth(today.getMonth() + i);
-      
       const amount = i === 0 ? amountPerInstallment + remainder : amountPerInstallment;
       
       newPayments.push({
         id: crypto.randomUUID(),
         amount,
         paymentType: inheritedPaymentType(),
-        paymentDate: paymentDate.toISOString().split('T')[0],
+        paymentDate: installmentDate(i),
       });
     }
     
@@ -514,7 +511,7 @@ export function DebtPaymentModal({
         id: paymentId,
         amount: cheque.amount || 0,
         paymentType: 'cheque' as const,
-        paymentDate: cheque.payment_date || new Date().toISOString().split('T')[0],
+        paymentDate: cheque.payment_date || todayDate(),
         chequeNumber: cheque.cheque_number || '',
         cheque_image_url: cheque.image_url,
       };

@@ -38,6 +38,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Card } from "@/components/ui/card";
 import { transferDb } from "@/lib/transferDb";
 import { transferChargeTarget, transferTotals, type TransferDifferenceType } from "@/lib/transferAdjustment";
+import { todayDate } from "@/lib/policyDates";
 
 interface TransferPolicyModalProps {
   open: boolean;
@@ -115,7 +116,7 @@ export function TransferPolicyModal({
   const [transferPackage, setTransferPackage] = useState(true);
   
   // Transfer details
-  const [transferDate, setTransferDate] = useState(new Date().toISOString().split("T")[0]);
+  const [transferDate, setTransferDate] = useState(todayDate());
   const [note, setNote] = useState("");
   
   // Transfer fee: what the company takes and what the office earns
@@ -426,7 +427,7 @@ export function TransferPolicyModal({
 
   const resetForm = () => {
     setSelectedCarId("");
-    setTransferDate(new Date().toISOString().split("T")[0]);
+    setTransferDate(todayDate());
     setNote("");
     setFeeCompany("");
     setFeeProfit("");

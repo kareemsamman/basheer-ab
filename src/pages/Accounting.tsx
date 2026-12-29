@@ -44,6 +44,7 @@ import { Sparkles } from "lucide-react";
 import { useSiteSettings } from "@/hooks/useSiteSettings";
 import { format } from "date-fns";
 import { he } from "date-fns/locale";
+import { todayDate } from "@/lib/policyDates";
 
 // ─── Constants ───────────────────────────────────────────
 
@@ -331,9 +332,9 @@ export default function Accounting() {
   const [addOpen, setAddOpen] = useState(false);
   const [addVoucherType, setAddVoucherType] = useState<"payment" | "receipt" | "refund" | "sale">("payment");
   const [saleAmount, setSaleAmount] = useState("");
-  const [saleDate, setSaleDate] = useState(new Date().toISOString().split("T")[0]);
+  const [saleDate, setSaleDate] = useState(todayDate());
   const [addDesc, setAddDesc] = useState("");
-  const [addIssueDate, setAddIssueDate] = useState(new Date().toISOString().split("T")[0]);
+  const [addIssueDate, setAddIssueDate] = useState(todayDate());
   const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
   const [mainReceiptImages, setMainReceiptImages] = useState<string[]>([]);
   const [mainNotes, setMainNotes] = useState("");
@@ -969,7 +970,7 @@ export default function Accounting() {
           id: crypto.randomUUID(),
           payment_type: validType,
           amount: Number((expense as any).amount) || 0,
-          payment_date: (expense as any).expense_date || new Date().toISOString().split("T")[0],
+          payment_date: (expense as any).expense_date || todayDate(),
           cheque_number: validType === "cheque" ? ref : undefined,
           bank_reference: validType === "bank_transfer" || validType === "bit" ? ref : undefined,
         }]);
@@ -1090,8 +1091,8 @@ export default function Accounting() {
 
   const resetAddDialog = () => {
     setAddDesc(""); setMainNotes(""); setMainReceiptImages([]);
-    setPaymentLines([]); setSaleAmount(""); setSaleDate(new Date().toISOString().split("T")[0]);
-    setAddIssueDate(new Date().toISOString().split("T")[0]);
+    setPaymentLines([]); setSaleAmount(""); setSaleDate(todayDate());
+    setAddIssueDate(todayDate());
     setAddDialogCompanyId(selectedCompanyIds.length === 1 ? selectedCompanyIds[0] : "");
     setAddDialogBrokerId(selectedBrokerId !== "all" ? selectedBrokerId : "");
   };

@@ -41,6 +41,8 @@ import { PolicyDetailsDrawer } from '@/components/policies/PolicyDetailsDrawer';
 import { MultiSelectFilter } from '@/components/shared/MultiSelectFilter';
 import { ArabicDatePicker } from '@/components/ui/arabic-date-picker';
 import type { Tables, Enums } from '@/integrations/supabase/types';
+import { calculatePolicyEndDate, policyPeriodError, toLocalDate } from '@/lib/policyDates';
+import { syncXService } from '@/lib/xserviceSync';
 
 type Broker = Tables<'brokers'>;
 
@@ -651,6 +653,11 @@ export default function CompanySettlement() {
 
   const handleSaveEdit = async () => {
     if (!editingPolicyId) return;
+    const periodError = policyPeriodError(editValues.start_date, editValues.end_date);
+    if (periodError) {
+      toast({ title: 'خطأ في التواريخ', description: periodError, variant: 'destructive' });
+      return;
+    }
     setSavingEdit(true);
     try {
       const editedPolicy = brokerPolicies.find(p => p.id === editingPolicyId);
@@ -686,6 +693,17 @@ export default function CompanySettlement() {
             toast({ title: 'تنبيه', description: 'فشل في تحديث بيانات السيارة', variant: 'destructive' });
           }
         }
+      }
+
+      // Keep the X-Service invoice on the same dates and price
+      if (editedPolicy && ['ROAD_SERVICE', 'ACCIDENT_FEE_EXEMPTION'].includes(editValues.policy_type_parent) && (
+        editValues.start_date !== editedPolicy.start_date ||
+        editValues.end_date !== editedPolicy.end_date ||
+        Number(editValues.insurance_price) !== Number(editedPolicy.insurance_price)
+      )) {
+        syncXService('update', editingPolicyId).then(syncError => {
+          if (syncError) toast({ title: 'تم الحفظ هنا فقط، ولم تتحدث أكس', description: syncError, variant: 'destructive' });
+        });
       }
 
       toast({ title: 'تم الحفظ بنجاح' });
@@ -889,7 +907,7 @@ export default function CompanySettlement() {
                           // Auto-set end date to last day of same month
                           const d = new Date(v);
                           const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0);
-                          const endStr = lastDay.toISOString().split('T')[0];
+                          const endStr = toLocalDate(lastDay);
                           if (!dateTo || dateTo < v) setDateTo(endStr);
                         }
                       }}
@@ -1261,7 +1279,7 @@ export default function CompanySettlement() {
                               {/* تاريخ البداية */}
                               <TableCell>
                                 {isEditing ? (
-                                  <ArabicDatePicker compact value={editValues.start_date} onChange={v => setEditValues(prev => ({ ...prev, start_date: v }))} />
+                                  <ArabicDatePicker compact value={editValues.start_date} onChange={v => setEditValues(prev => ({ ...prev, start_date: v, end_date: v ? calculatePolicyEndDate(v) : prev.end_date }))} />
                                 ) : (
                                   formatDate(policy.start_date)
                                 )}

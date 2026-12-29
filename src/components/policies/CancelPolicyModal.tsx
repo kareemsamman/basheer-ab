@@ -18,6 +18,7 @@ import { syncXService } from "@/lib/xserviceSync";
 import { Loader2, XCircle, Send, AlertTriangle } from "lucide-react";
 import { ArabicDatePicker } from "@/components/ui/arabic-date-picker";
 import { useAuth } from "@/hooks/useAuth";
+import { todayDate } from "@/lib/policyDates";
 
 interface CancelPolicyModalProps {
   open: boolean;
@@ -52,7 +53,7 @@ export function CancelPolicyModal({
   const [saving, setSaving] = useState(false);
   const [cancellationNote, setCancellationNote] = useState("");
   const [cancellationDate, setCancellationDate] = useState(
-    new Date().toISOString().split("T")[0]
+    todayDate()
   );
   const [hasRefund, setHasRefund] = useState(false);
   const [refundAmount, setRefundAmount] = useState("");
@@ -220,7 +221,7 @@ export function CancelPolicyModal({
       
       // Reset form
       setCancellationNote("");
-      setCancellationDate(new Date().toISOString().split("T")[0]);
+      setCancellationDate(todayDate());
       setHasRefund(false);
       setRefundAmount("");
       setSendSms(false);

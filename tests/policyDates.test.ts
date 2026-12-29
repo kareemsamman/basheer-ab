@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { calculatePolicyEndDate, calculateRenewalPolicyDates, getPolicyDateChanges } from '../src/lib/policyDates';
+import { describe, expect, test } from 'bun:test';
+import { calculatePolicyEndDate, calculateRenewalPolicyDates, getPolicyDateChanges, installmentDate, policyPeriodError, toLocalDate } from '../src/lib/policyDates';
 
 test('services starting on 01/12/2026 end on 30/11/2027 in the local calendar', () => {
   expect(calculatePolicyEndDate('2026-12-01')).toBe('2027-11-30');
@@ -35,4 +35,20 @@ test('correcting the renewed period preserves its independent issue date', () =>
     { start_date: '2026-11-14', end_date: '2027-11-13', issue_date: '2026-12-14' },
     { startDate: '2026-12-14', endDate: '2027-12-13', issueDate: '2026-12-14' },
   )).toEqual({ start_date: '2026-12-14', end_date: '2027-12-13' });
+});
+
+describe('dates near midnight and month ends', () => {
+  test('a local midnight stays on its own day', () => {
+    expect(toLocalDate(new Date(2027, 0, 1))).toBe('2027-01-01');
+    expect(toLocalDate(new Date(2027, 1, 0))).toBe('2027-01-31');
+  });
+  test('installments stay one per month at month ends', () => {
+    const from = new Date(2026, 11, 29);
+    expect([0, 1, 2, 3].map(i => installmentDate(i, from))).toEqual(['2026-12-29', '2027-01-29', '2027-02-28', '2027-03-29']);
+  });
+  test('refuses a period that ends before it starts', () => {
+    expect(policyPeriodError('2027-01-04', '2026-12-31')).not.toBeNull();
+    expect(policyPeriodError('2027-01-04', '')).not.toBeNull();
+    expect(policyPeriodError('2027-01-04', '2028-01-03')).toBeNull();
+  });
 });

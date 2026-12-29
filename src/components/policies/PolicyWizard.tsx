@@ -29,6 +29,7 @@ type CarType = Database["public"]["Enums"]["car_type"];
 type PaymentType = Database["public"]["Enums"]["payment_type"];
 
 import type { RenewalData } from "./wizard/types";
+import { todayDate } from "@/lib/policyDates";
 
 interface PolicyWizardProps {
   open: boolean;
@@ -286,7 +287,7 @@ export function PolicyWizard({
         // Use ELZAMI start_date if available, else policy start_date or today
         const elzamiDate = isAddonElzami && elzamiAddon?.start_date
           ? elzamiAddon.start_date
-          : policy.start_date || new Date().toISOString().split('T')[0];
+          : policy.start_date || todayDate();
         
         if (!hasLockedElzamiPayment) {
           // Add new locked payment
@@ -1011,8 +1012,6 @@ export function PolicyWizard({
 
           const tempClientId = tempPolicy.client_id;
           const tempCarId = tempPolicy.car_id;
-          const tempStartDate = tempPolicy.start_date;
-          const tempEndDate = tempPolicy.end_date;
           const tempIsUnder24 = tempPolicy.is_under_24;
 
           // 2. Create policy group
@@ -1185,8 +1184,8 @@ export function PolicyWizard({
             });
 
             // Use addon's own dates if provided, otherwise use policy dates
-            const addonStartDate = addon.start_date || tempStartDate;
-            const addonEndDate = addon.end_date || tempEndDate;
+            const addonStartDate = addon.start_date || policy.start_date;
+            const addonEndDate = addon.end_date || policy.end_date;
 
             const { data: addonData, error: addonError } = await supabase.from('policies').insert({
               client_id: tempClientId,
@@ -1878,7 +1877,7 @@ export function PolicyWizard({
           }}
           policyId={tempPolicyId}
           amount={payments.find(p => p.id === activeTranzilaPaymentId)?.amount || 0}
-          paymentDate={payments.find(p => p.id === activeTranzilaPaymentId)?.payment_date || new Date().toISOString().split('T')[0]}
+          paymentDate={payments.find(p => p.id === activeTranzilaPaymentId)?.payment_date || todayDate()}
           onSuccess={() => {
             setPayments(prev => prev.map(p => 
               p.id === activeTranzilaPaymentId 

@@ -4,7 +4,7 @@ import { useBranches } from "@/hooks/useBranches";
 import { supabase } from "@/integrations/supabase/client";
 import { digitsOnly, isValidIsraeliId, isValidPhoneNumber10, hasRequiredClientPhone } from "@/lib/validation";
 import { isCivilLiabilityCarType } from "@/lib/insuranceTypes";
-import { calculatePolicyEndDate, calculateRenewalPolicyDates, todayDate } from "@/lib/policyDates";
+import { calculatePolicyEndDate, calculateRenewalPolicyDates, policyPeriodError, todayDate } from "@/lib/policyDates";
 import type {
   InsuranceCategory,
   Client,
@@ -608,7 +608,10 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
       case "policy":
         if (!policy.company_id) newErrors.company_id = "شركة التأمين مطلوبة";
         if (!policy.start_date) newErrors.start_date = "تاريخ البداية مطلوب";
-        if (!policy.end_date) newErrors.end_date = "تاريخ النهاية مطلوب";
+        else {
+          const periodError = policyPeriodError(policy.start_date, policy.end_date);
+          if (periodError) newErrors.end_date = periodError;
+        }
         if (!policy.insurance_price) newErrors.insurance_price = "السعر مطلوب";
         else if (parseFloat(policy.insurance_price) <= 0) newErrors.insurance_price = "السعر يجب أن يكون أكبر من صفر";
         if (policy.policy_type_parent === "THIRD_FULL" && !policy.policy_type_child) {
@@ -640,6 +643,13 @@ export function usePolicyWizardState({ open, defaultBrokerId, defaultBrokerDirec
         }
         if (policyBrokerId && policyBrokerId !== "none" && !brokerDirection) {
           newErrors.broker_direction = "الرجاء اختيار نوع التعامل مع الوسيط";
+        }
+        if (packageMode) {
+          for (const addon of packageAddons) {
+            if (!addon.enabled) continue;
+            const periodError = policyPeriodError(addon.start_date || policy.start_date, addon.end_date || policy.end_date);
+            if (periodError) newErrors[`addon_${addon.type}_dates`] = periodError;
+          }
         }
         // Package addons validation - find by type
         const elzamiAddon = packageAddons.find(a => a.type === 'elzami');

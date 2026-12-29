@@ -18,6 +18,7 @@
 - Wizard field updates must merge into the latest policy state; async company/price responses and automatic end-date updates must not restore a stale start date.
 - Every package component has its own period: save, renew and display it from its own dates. Add-ons follow the main dates only while they still equal them (`followMainPeriod`).
 - Recalculate an end date only in the start date's change handler, never in an effect: a remount would wipe an end date entered by hand. `ArabicDatePicker` reports real changes only.
+- Never build a calendar date with `toISOString()`: it moves local midnight to the previous day. Use `todayDate`, `toLocalDate` and `installmentDate` from `src/lib/policyDates.ts`, and `policyPeriodError` before saving a policy period.
 
 # Package collection
 - Use shared collection helpers to exclude compulsory premiums and automatic placeholders from new agency collection; choose the same non-compulsory Visa component during temporary creation and final save so each main/addon policy is saved exactly once.

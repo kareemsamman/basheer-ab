@@ -21,6 +21,7 @@ import { useProfitSummary } from "@/hooks/useProfitSummary";
 import { useAuth } from "@/hooks/useAuth";
 import { ExpiringPolicies } from "@/components/dashboard/ExpiringPolicies";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
+import { toLocalDate } from "@/lib/policyDates";
 
 interface CompanyProduction {
   company_id: string;
@@ -54,8 +55,8 @@ function getMonthOptions() {
 
 function getMonthRange(monthStr: string) {
   const [year, month] = monthStr.split('-').map(Number);
-  const start = new Date(year, month - 1, 1).toISOString().split('T')[0];
-  const end = new Date(year, month, 0).toISOString().split('T')[0];
+  const start = toLocalDate(new Date(year, month - 1, 1));
+  const end = toLocalDate(new Date(year, month, 0));
   return { start, end };
 }
 
